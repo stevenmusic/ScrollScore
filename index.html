@@ -10794,7 +10794,7 @@ function pianoBassNotHeavy(){
    做法:兩個音往目標靠 strength 倍(最多 maxMove),上面的音負擔 topShare、其餘負擔其他(旋律音不要被收太多);三個以上超出目標的部分,最高音收 topShare、
    其他(含最低音)加上其餘;四個以上中間音加固定種子的小起伏。譜上寫琶音的、鼓不動。window.POP_CHORD_OVERRIDE 可改參數 */
 const POP_CHORD = Object.assign({ strength: 0.7, maxMove: 8, topShare: 0.4,
-  top3: 4.8, top4: 5.8, top5: 6.0, innerSd: 2.6,
+  top3: 4.8, top4: 5.8, top5: 6.0, innerSd: 2.6, innerZMax: 1.5, innerCap: true,
   upper: [[4, 4.0], [7, 4.9], [11, 5.9], [12, 4.2], [19, 8.4], [999, 10.6]],
   cross: [[4, 3.0], [7, 3.6], [11, 4.75], [12, 4.4], [19, 8.05], [30, 10.4], [999, 11.1]], lhOffset: -2.6 }, window.POP_CHORD_OVERRIDE || {});
 function popChordShape(){
@@ -10827,8 +10827,20 @@ function popChordShape(){
     if (mid.length >= 2) {
       let j = 0;
       for (const n of mid) {   // 常態分布(兩個均勻亂數相減 × √6 ≈ 標準差 1)、固定種子
-        const z = (seededRand01(ev.tWhole * 17.31 + j * 3.7 + k * 0.113) + seededRand01(ev.tWhole * 5.57 + j * 9.1 + k * 0.771) - 1) * Math.sqrt(6);
+        let z = (seededRand01(ev.tWhole * 17.31 + j * 3.7 + k * 0.113) + seededRand01(ev.tWhole * 5.57 + j * 9.1 + k * 0.771) - 1) * Math.sqrt(6);
+        // 亂數截在 ±innerZMax 個標準差(2026-12 使用者:〈欲落未落〉第 2 小節左手第二個和弦「突然太強」——B♭2 抽到 +2.1 標準差 = +5.4)
+        if (C.innerZMax > 0) z = Math.max(-C.innerZMax, Math.min(C.innerZMax, z));
         n.pvel = clampV(n.pvel + z * C.innerSd); j++;
+      }
+    }
+    // 同一手和弦的中間音不比這一手最上面的音大聲(innerCap):兩手同時彈時整組一起算,中間音可能是另一手的和弦音,
+    // 加了起伏後左手和弦中間的音比它的低音、上面的音都大聲,整個和弦突然突出
+    if (C.innerCap) {
+      const bySt = new Map(); for (const n of ns) { const s2 = n.staff || 1; if (!bySt.has(s2)) bySt.set(s2, []); bySt.get(s2).push(n); }
+      for (const g of bySt.values()) {
+        if (g.length < 3) continue;
+        const top = g[g.length - 1];   // ns 照音高排好,同一手最上面的音
+        for (const n of g.slice(1, -1)) if (!n.pmel && n.pvel > top.pvel) n.pvel = top.pvel;
       }
     }
   }
@@ -10932,16 +10944,19 @@ const POP_ONTOP = Object.assign({ margin: 1, melShare: 1, melMax: 4 }, window.PO
    同一句的旋律相鄰兩個音平均只差 2.6 力度。現在在所有校正之後加:同一隻手同一個時間點共用一份(手的重量,handSd)+
    每個音各自一份(手指,noteSd),常態分布、固定種子(原調音高 + 演奏位置:同樣的播放結果一樣、移調不變)。
    只用在非古典;旋律在伴奏之上(popMelodyOnTop)、重音、段落銜接都在這之後,不會被打亂 */
-const POP_TOUCH = Object.assign({ handSd: 1.3, noteSd: 1.1 }, window.POP_TOUCH_OVERRIDE || {});
+const POP_TOUCH = Object.assign({ handSd: 1.3, noteSd: 1.1, zMax: 1.5, accChordHand: 0.5 }, window.POP_TOUCH_OVERRIDE || {});
 function popTouchVariety(){
   const X = POP_TOUCH;
   if (!(X.handSd > 0 || X.noteSd > 0)) return;
-  const gauss = seed => { const u = Math.max(1e-9, seededRand01(seed)), v = seededRand01(seed + 7.77); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+  // 亂數截在 ±zMax 個標準差;伴奏和弦(這一手同時 ≥ 2 個音、沒有旋律)整組共用的那一份 × accChordHand(2026-12 使用者:「左手和弦有時候聽起來突然太強」:
+  // 整個和弦一起抽到 +2 個標準差時整組突出,比單一個音明顯得多;〈欲落未落〉第 4 小節第 3 拍的左手和弦比第 1 拍大 8)
+  const gauss = seed => { const u = Math.max(1e-9, seededRand01(seed)), v = seededRand01(seed + 7.77); const z = Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); return X.zMax > 0 ? Math.max(-X.zMax, Math.min(X.zMax, z)) : z; };
   for (const ev of events) {
     const hands = {};
     for (const n of ev.notes) { if (n.drum || !n.freq || n.pvel == null) continue; (hands[n.staff || 1] = hands[n.staff || 1] || []).push(n); }
     for (const st of Object.keys(hands)) {
-      const h = X.handSd * gauss(ev.tWhole * 13.71 + st * 5.3 + 0.21);
+      const accChord = hands[st].length >= 2 && !hands[st].some(n => n.pmel);
+      const h = X.handSd * (accChord ? X.accChordHand : 1) * gauss(ev.tWhole * 13.71 + st * 5.3 + 0.21);
       for (const n of hands[st]) {
         const m = Math.round(freqToMidi(n.freq)) - transposeSemitones;
         n.pvel = Math.max(8, Math.min(124, n.pvel + h + X.noteSd * gauss(ev.tWhole * 7.93 + m * 0.311 + 3.1)));
