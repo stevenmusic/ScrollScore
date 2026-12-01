@@ -12826,10 +12826,14 @@ function userPianoVoice(m, tm, when, vel, keyUp, damperAt, halfPedal, pedalDown,
     const SL = U.symLast || (U.symLast = new Map());
     for (const r of swList) {
       // 同一條弦同一刻只響一次(按著好幾個低音鍵時,好幾組都會指到同一個錄音;以前同一個錄音疊 2~4 份)
-      if (Math.abs((SL.has(r.path) ? SL.get(r.path) : -9) - relAt) < 0.05) continue;
-      SL.set(r.path, relAt);
+      const act = (SL.get(r.path) || []).filter(x => x.end > relAt);
+      if (act.some(x => Math.abs(x.at - relAt) < 0.05)) continue;
+      // note_polyphony(300 Grand 的共鳴每組 2):同一條弦還在響的超過上限就收最舊的(以前沒管,快速反覆時同一條弦疊好幾份)
+      const np = r.notePoly > 0 ? r.notePoly : Infinity;
+      while (act.length >= np) { const x = act.shift(); x.sg.gain.cancelScheduledValues(relAt); x.sg.gain.setTargetAtTime(0, relAt, 0.02); for (const s2 of x.srcs) try { s2.stop(relAt + 0.12); } catch (e) {} x.end = relAt; }
       const h = heldAt(r.swDown, relAt), sg = audioCtx.createGain(); sg.connect(getUserPianoBus());
       const o = userPianoPlayRegions([r], relAt, vq, gain, tm, sg);
+      act.push({ at: relAt, sg, srcs: o.srcs, end: Math.min(o.bufEnd, r.offBy != null ? h.up + Math.max(0.02, r.release) : Infinity) }); SL.set(r.path, act);
       if (r.offBy != null && h.up < o.bufEnd) { const rel = Math.max(0.02, r.release); sg.gain.setValueAtTime(1, Math.max(relAt, h.up)); sg.gain.setTargetAtTime(0, Math.max(relAt, h.up), rel / 5);
         for (const s2 of o.srcs) try { s2.stop(Math.max(relAt, h.up) + rel); } catch (e) {} }
       for (const s2 of o.srcs) { relSrcs.push(s2); v.n++; }
