@@ -1070,6 +1070,9 @@ body.score-loaded.header-export-hidden #exportHdrBtn{display:none}
         <input type="range" id="userPianoSpace" min="0" max="100" step="5" value="0"><span id="userPianoSpaceVal">0</span></label>
       <label class="user-space" id="userPianoAlignRow" hidden data-i18n-attr="title:userPianoAlignTitle"><span data-i18n="userPianoAlign">左右對齊</span>
         <select id="userPianoAlign"><option value="0" data-i18n="userPianoAlignOff">原始</option><option value="1" data-i18n="userPianoAlignFull">對齊</option></select></label>
+      <label class="switch-row" id="userPianoVelToneRow" hidden data-i18n-attr="title:userPianoVelToneTitle">
+        <span class="switch"><input type="checkbox" id="userPianoVelTone"><span class="switch-track"></span></span><span class="switch-text"><span data-i18n="userPianoVelTone">力度音色</span></span>
+      </label>
       <button class="btn" type="button" id="userPianoMidiBtn" hidden data-i18n="userPianoMidi" data-i18n-attr="title:userPianoMidiTitle">MIDI 存成 WAV</button>
       <input type="file" id="userPianoMidiFile" accept=".mid,.midi,audio/midi,audio/x-midi,application/octet-stream" hidden>
       <span id="userPianoInfo" class="switch-sub"></span>
@@ -1614,7 +1617,7 @@ const I18N = {
     statusDrumKitReady: "鼓音色就緒",
     statusLoadingPiano: "載入鋼琴音色中…{pct}%",
     statusPianoReady: "鋼琴已就緒",
-    userPianoLabel: "自己的音源", userPianoMaster: "母帶處理", userPianoAlign: "左右對齊", userPianoAlignOff: "原始", userPianoAlignFull: "對齊", userPianoMidi: "MIDI 存成 WAV", userPianoMidiTitle: "選一份 MIDI 演奏,用目前的音源與設定離線彈一遍、存成 WAV(比對音色用;時間、力度、踏板照 MIDI)", userPianoMidiBusy: "MIDI 存成 WAV:{msg}", userPianoMidiDone: "已存成 WAV({name},{sec} 秒)", userPianoMidiFail: "MIDI 存成 WAV 失敗:{msg}", userPianoAlignTitle: "兩支分開擺的麥克風錄的音源,同一個音到左右的時間差會讓部分頻率互相抵消(手機上變薄、耳機上中間空空的)。對齊 = 每個錄音載入時把左右的時間差修掉", userPianoSpace: "空間感", userPianoSpaceTitle: "加上真實音樂廳與房間的殘響(跟內建鋼琴同一份錄音),不改音源本身的聲音;0 = 照原廠,50 = 跟內建鋼琴一樣", userPianoMasterTitle: "打開:後方/房間麥克風降一點(比較乾淨),再走跟內建鋼琴一樣的母帶(低音尖峰控制、響度、手機喇叭補償);關掉:照 .sfz 原廠聲音直接輸出", userPianoPick: "選擇 SFZ 資料夾", userPianoOff: "改回內建", userPianoSfzAria: "選擇 SFZ 檔", userPianoMemAria: "自己的音源可以用多少記憶體", userPianoMemAuto: "記憶體:自動({gb} GB)", userPianoMemGB: "記憶體 {gb} GB", userPianoTrimmed: "。記憶體上限放不下完整錄音,部分長音的尾巴被截短,可以調高記憶體上限(太高可能讓分頁當掉)",
+    userPianoLabel: "自己的音源", userPianoMaster: "母帶處理", userPianoAlign: "左右對齊", userPianoAlignOff: "原始", userPianoAlignFull: "對齊", userPianoVelTone: "力度音色", userPianoVelToneTitle: "輕彈稍暗、重彈稍亮(每個音依力度加一點高頻,約 ±4dB);跟真鋼琴比,這套音源輕重之間的音色變化只有一半左右", userPianoMidi: "MIDI 存成 WAV", userPianoMidiTitle: "選一份 MIDI 演奏,用目前的音源與設定離線彈一遍、存成 WAV(比對音色用;時間、力度、踏板照 MIDI)", userPianoMidiBusy: "MIDI 存成 WAV:{msg}", userPianoMidiDone: "已存成 WAV({name},{sec} 秒)", userPianoMidiFail: "MIDI 存成 WAV 失敗:{msg}", userPianoAlignTitle: "兩支分開擺的麥克風錄的音源,同一個音到左右的時間差會讓部分頻率互相抵消(手機上變薄、耳機上中間空空的)。對齊 = 每個錄音載入時把左右的時間差修掉", userPianoSpace: "空間感", userPianoSpaceTitle: "加上真實音樂廳與房間的殘響(跟內建鋼琴同一份錄音),不改音源本身的聲音;0 = 照原廠,50 = 跟內建鋼琴一樣", userPianoMasterTitle: "打開:後方/房間麥克風降一點(比較乾淨),再走跟內建鋼琴一樣的母帶(低音尖峰控制、響度、手機喇叭補償);關掉:照 .sfz 原廠聲音直接輸出", userPianoPick: "選擇 SFZ 資料夾", userPianoOff: "改回內建", userPianoSfzAria: "選擇 SFZ 檔", userPianoMemAria: "自己的音源可以用多少記憶體", userPianoMemAuto: "記憶體:自動({gb} GB)", userPianoMemGB: "記憶體 {gb} GB", userPianoTrimmed: "。記憶體上限放不下完整錄音,部分長音的尾巴被截短,可以調高記憶體上限(太高可能讓分頁當掉)",
     userPianoReady: "自己的音源已就緒({name})", userPianoNoSfz: "資料夾裡找不到 .sfz 檔", userPianoNoRegions: "這個 .sfz 裡沒有可用的取樣",
     userPianoLoading: "讀取音源中…", userPianoInfo: "{name}:{n} 個取樣區域{ped}(檔案只在這台電腦,不會上傳;重新整理後要再選一次)", userPianoPed: ",有踩踏板取樣", userPianoFail: "讀取失敗:{msg}", userPianoReselect: "上次用的是「{name}」。重新整理後要再選一次資料夾,現在是內建鋼琴。", expToneUser: "鋼琴音色:自己的音源({name})", expToneBuiltin: "鋼琴音色:內建",
     statusExportRangeInvalid: "匯出區間不正確,請確認開始/結束時間(結束需晚於開始至少0.5秒)",
@@ -1886,7 +1889,7 @@ const I18N = {
     statusDrumKitReady: "Drum sounds ready",
     statusLoadingPiano: "Loading piano sounds… {pct}%",
     statusPianoReady: "Piano ready",
-    userPianoLabel: "Own library", userPianoMaster: "Mastering", userPianoAlign: "L/R align", userPianoAlignOff: "Original", userPianoAlignFull: "Aligned", userPianoMidi: "MIDI to WAV", userPianoMidiTitle: "Pick a MIDI performance; it is played offline with the current library and settings and saved as WAV (for tone comparison; timing, velocity and pedal follow the MIDI)", userPianoMidiBusy: "MIDI to WAV: {msg}", userPianoMidiDone: "Saved WAV ({name}, {sec} s)", userPianoMidiFail: "MIDI to WAV failed: {msg}", userPianoAlignTitle: "Libraries recorded with a spaced microphone pair reach left and right at slightly different times, which cancels some frequencies (thin on phones, hollow on headphones). Aligned removes that time difference from every recording as it loads", userPianoSpace: "Space", userPianoSpaceTitle: "Adds real concert-hall and room reverb (the same recordings as the built-in piano) without changing the library itself; 0 = as shipped, 50 = same as the built-in piano", userPianoMasterTitle: "On: lowers rear/room microphones a little (cleaner), then uses the same mastering as the built-in piano (bass peak control, loudness, phone speaker compensation). Off: plays the .sfz exactly as shipped", userPianoPick: "Choose SFZ folder", userPianoOff: "Use built-in", userPianoSfzAria: "Choose SFZ file", userPianoMemAria: "How much memory your library may use", userPianoMemAuto: "Memory: auto ({gb} GB)", userPianoMemGB: "Memory {gb} GB", userPianoTrimmed: ". The full recordings don't fit in the memory limit, so some long tails are shortened; raise the limit (too high may crash the tab)",
+    userPianoLabel: "Own library", userPianoMaster: "Mastering", userPianoAlign: "L/R align", userPianoAlignOff: "Original", userPianoAlignFull: "Aligned", userPianoVelTone: "Velocity tone", userPianoVelToneTitle: "Soft notes slightly darker, loud notes slightly brighter (about ±4 dB of treble per note by velocity); compared with a real piano, this library changes tone with velocity only about half as much", userPianoMidi: "MIDI to WAV", userPianoMidiTitle: "Pick a MIDI performance; it is played offline with the current library and settings and saved as WAV (for tone comparison; timing, velocity and pedal follow the MIDI)", userPianoMidiBusy: "MIDI to WAV: {msg}", userPianoMidiDone: "Saved WAV ({name}, {sec} s)", userPianoMidiFail: "MIDI to WAV failed: {msg}", userPianoAlignTitle: "Libraries recorded with a spaced microphone pair reach left and right at slightly different times, which cancels some frequencies (thin on phones, hollow on headphones). Aligned removes that time difference from every recording as it loads", userPianoSpace: "Space", userPianoSpaceTitle: "Adds real concert-hall and room reverb (the same recordings as the built-in piano) without changing the library itself; 0 = as shipped, 50 = same as the built-in piano", userPianoMasterTitle: "On: lowers rear/room microphones a little (cleaner), then uses the same mastering as the built-in piano (bass peak control, loudness, phone speaker compensation). Off: plays the .sfz exactly as shipped", userPianoPick: "Choose SFZ folder", userPianoOff: "Use built-in", userPianoSfzAria: "Choose SFZ file", userPianoMemAria: "How much memory your library may use", userPianoMemAuto: "Memory: auto ({gb} GB)", userPianoMemGB: "Memory {gb} GB", userPianoTrimmed: ". The full recordings don't fit in the memory limit, so some long tails are shortened; raise the limit (too high may crash the tab)",
     userPianoReady: "Own piano ready ({name})", userPianoNoSfz: "No .sfz file in this folder", userPianoNoRegions: "No usable samples in this .sfz",
     userPianoLoading: "Reading library…", userPianoInfo: "{name}: {n} regions{ped} (files stay on this computer; choose again after reloading)", userPianoPed: ", with pedal-down samples", userPianoFail: "Could not read: {msg}", userPianoReselect: "Last time you used “{name}”. Choose the folder again after reloading; the built-in piano is playing now.", expToneUser: "Piano sound: own library ({name})", expToneBuiltin: "Piano sound: built-in",
     statusExportRangeInvalid: "Invalid export range — check start/end times (end must be at least 0.5s after start)",
@@ -9270,6 +9273,7 @@ function userPianoUiUpdate(){
   $("userPianoSpaceRow").hidden = !on;
   $("userPianoAlignRow").hidden = !on;
   $("userPianoMidiBtn").hidden = !on;
+  $("userPianoVelToneRow").hidden = !(on && userPianoVelToneFits());
   const sel = $("userPianoSfz");
   sel.hidden = !(on && userPiano.sfzList.length > 1);
   if (on) {
@@ -9433,6 +9437,10 @@ function initUserPianoUi(){
   const aln = $("userPianoAlign");
   aln.value = String(userPianoAlignAmt());
   aln.addEventListener("change", () => { try { localStorage.setItem("ss_userPianoAlign", +aln.value > 0 ? "1" : "0"); } catch (e) {} if (userPiano) { userPiano.buf.clear(); userPiano.alignStats = null; userPianoReload(); } });
+  // 力度音色(USER_PIANO_VELTONE):之後彈的音照新的設定
+  const vtn = $("userPianoVelTone");
+  try { vtn.checked = localStorage.getItem("ss_userPianoVelTone") === "1"; } catch (e) {}
+  vtn.addEventListener("change", () => { try { if (vtn.checked) localStorage.setItem("ss_userPianoVelTone", "1"); else localStorage.removeItem("ss_userPianoVelTone"); } catch (e) {} });
   // MIDI 存成 WAV(比對音色用,見 renderMidiToWav)
   $("userPianoMidiBtn").addEventListener("click", () => $("userPianoMidiFile").click());
   $("userPianoMidiFile").addEventListener("change", async e => {
@@ -12607,6 +12615,18 @@ function userPianoXLag(pa, pb, U = userPiano){
    每個錄音解碼時量左右的時間差(起音後 win 秒、60~2kHz、±maxMs 內找互相關最大),把早到的那邊延後(設定:原始 0 / 對齊 1;2026-11 使用者:部分 0.65 跟完全聽起來太像,拿掉部分,舊設定 0.65 當成對齊;2026-11 使用者決定預設「對齊」,沒存過設定 = 1,選原始存 "0")。
    對齊後(使用者傳的真實錄音)C6 −13.2 → −0.1dB、C4 −9.6 → −0.9、A2 −6.7 → −1.0;同一種錄音不同力度量出來的時間差一致(放鍵聲 1.50~1.72ms),
    琴音與放鍵聲方向相反(發聲位置不同),所以每個錄音各自量。太短(< minSec)、量不準(對齊後相關 < minCorr、比原本好不到 minGain)的照原樣 */
+/* 力度音色(USER_PIANO_VELTONE,使用者 2026-12 選做,預設關;只用在 300 Grand):用 MAESTRO 真人演奏的 MIDI 讓 300 Grand 彈(MIDI 存成 WAV),
+   跟同一場的真實錄音逐音比——力度 → 音量很準(每 10 力度差 0.4dB),但力度 → 亮度的變化只有真鋼琴的一半左右
+   (同一個音 300 Grand 減真鋼琴:力度 20~40 亮 7.5dB、80~100 暗 7.9dB;四段同方向)。每個音加一個 freq 高頻架,
+   力度 v0 以下 db0、v1 以上 db1、中間線性:輕彈稍暗、重彈稍亮。設定「力度音色」#userPianoVelTone,記在 ss_userPianoVelTone("1" = 開) */
+const USER_PIANO_VELTONE = Object.assign({ only: /300[ _-]?grand/i, freq: 2000, v0: 30, v1: 100, db0: -4, db1: 4 }, window.USER_PIANO_VELTONE_OVERRIDE || {});
+function userPianoVelToneFits(U = userPiano){ const L = USER_PIANO_VELTONE.only; return !!(U && (!L || L.test(String(U.sfzName || U.name || "")))); }
+function userPianoVelToneOn(){
+  if (!userPianoVelToneFits()) return false;
+  if (USER_PIANO_VELTONE.on != null) return !!USER_PIANO_VELTONE.on;
+  try { return localStorage.getItem("ss_userPianoVelTone") === "1"; } catch (e) { return false; }
+}
+function userPianoVelToneDb(v){ const V = USER_PIANO_VELTONE, x = Math.max(0, Math.min(1, (v - V.v0) / (V.v1 - V.v0))); return V.db0 + (V.db1 - V.db0) * x; }
 const USER_PIANO_ALIGN = Object.assign({ maxMs: 4, win: 0.5, minSec: 0.2, minCorr: 0.3, minGain: 0.1, lo: 60, hi: 2000 }, window.USER_PIANO_ALIGN_OVERRIDE || {});
 function userPianoAlignAmt(){
   if (USER_PIANO_ALIGN.amt != null) return USER_PIANO_ALIGN.amt;   // 測試用(window.USER_PIANO_ALIGN_OVERRIDE {amt})
@@ -12719,7 +12739,9 @@ function userPianoVoice(m, tm, when, vel, keyUp, damperAt, halfPedal, pedalDown,
       for (let i = 0; i <= same.length - np; i++) { const o = same[i]; o.__killed = true; if (ot > 0.05) { o.g.gain.cancelScheduledValues(when); o.g.gain.setTargetAtTime(0, when, ot / 5); o.end = when + ot; try { o.src.stop(when + ot + 0.05); } catch (e) {} } else pianoKill(o, when); } } }
   pianoVoices = pianoVoices.filter(v => v.end > when);
   while (pianoVoices.length >= PIANO_MAX_VOICES) pianoKill(pianoVoices.shift(), when);
-  const out = audioCtx.createGain(); out.gain.setValueAtTime(1, when); out.connect(getUserPianoBus());
+  const out = audioCtx.createGain(); out.gain.setValueAtTime(1, when);
+  if (userPianoVelToneOn()) { const vt = audioCtx.createBiquadFilter(); vt.type = "highshelf"; vt.frequency.value = USER_PIANO_VELTONE.freq; vt.gain.value = userPianoVelToneDb(vel); out.connect(vt); vt.connect(getUserPianoBus()); }   // 力度音色(預設關)
+  else out.connect(getUserPianoBus());
   // 按住時的衰減(ampeg_hold/decay/sustain,例如 The Experience 系列 decay 60 秒到 5%):hold 之後照 dB 線性在 decay 秒內收到 sustain
   // (2026-11:以前 setTargetAtTime τ = decay/5,開頭收得比原廠快,按住 3 秒多掉約 1dB)。放在自己的 GainNode,跟制音器(out)分開排程
   const raw = USER_PIANO.raw;
