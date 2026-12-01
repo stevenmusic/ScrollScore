@@ -10454,6 +10454,16 @@ function popHasShapeMarks(){
   const lv = new Set(scoreDynMarks.filter(d => dynMarkIsLevel(d)).map(d => Math.round(dynMarkLevel(d) * 1000)));
   return lv.size >= 2 || (lv.size >= 1 && (scoreWedges || []).length > 0);
 }
+/* 每小節一個值的大小聲(段落織度、小節校正、高潮倍率),換成在小節中點之間線性內插的連續曲線(BAR_GLIDE,只用在非古典)。
+   pos = 小節序號 + 小節內位置(0~1);小節 i 的值落在 i + 0.5;limit 以後固定在 limit 那小節的值(曲尾兩小節照 PIANO_END) */
+const BAR_GLIDE = Object.assign({ on: true, rate: 8 }, window.BAR_GLIDE_OVERRIDE || {});
+function barGlide(arr, pos, limit){
+  const n = arr.length; if (!n) return 0;
+  const last = limit != null ? Math.max(0, Math.min(n - 1, limit)) : n - 1;
+  const v = i => arr[Math.max(0, Math.min(last, i))] || 0;
+  const x = Math.min(pos - 0.5, last), i0 = Math.floor(x), fr = x - i0;
+  return x <= 0 ? v(0) : v(i0) + (v(i0 + 1) - v(i0)) * fr;
+}
 function popDynamicsCalibrate(){
   if (classicalProbInfo().p >= 0.5) return;
   const c = Object.assign({}, POP_CAL_DEFAULT, window.POP_CAL || {});
@@ -10504,8 +10514,19 @@ function popDynamicsCalibrate(){
     return k ? s2 / k : v; });
   const inBar = c.inBar != null ? c.inBar : c.bar;
   bars.forEach((b2, i) => { shift.set(b2, (c.bar - 1) * (base[i] - G) + (inBar - 1) * (e[i] - base[i])); fac.set(b2, climax ? Math.pow(climax[i], hasMarks ? 0.5 : 1) : 1); });   // 有力度記號時退讓:高潮倍率開根號
+  // 小節之間連續(BAR_GLIDE):每小節的目標放在小節中點,中間線性內插,不在小節線上一下跳(2026-12 使用者:〈欲落未落〉第 27→28、34→35 小節音量變化太大)
+  const bIdx = new Map(bars.map((b2, i) => [b2, i])), shA = bars.map(b2 => shift.get(b2)), faA = bars.map(b2 => fac.get(b2));
+  // 小節之間的變化每小節最多 BAR_GLIDE.rate 力度:每小節目標 T = (能量 + 校正) × 高潮倍率,取「上包絡」max_j(T_j − rate×|i−j|)
+  // → 變大聲的地方漸強提早開始、變小聲的地方晚一點收,最大聲的小節不削(〈欲落未落〉第 27→28 小節目標 72 → 85,改成 77 → 85)
+  const dlA = bars.map(() => 0);
+  if (BAR_GLIDE.on && BAR_GLIDE.rate > 0) {
+    const T = bars.map((b2, i) => (e[i] + shA[i]) * faA[i]);
+    T.forEach((_, i) => { let up = T[i]; for (let j = 0; j < T.length; j++) up = Math.max(up, T[j] - BAR_GLIDE.rate * Math.abs(i - j)); dlA[i] = up - T[i]; });
+  }
   for (const x of notes) {
-    const sh = shift.get(x.ev.mIdx) || 0, f = fac.get(x.ev.mIdx) || 1;
+    let sh = shift.get(x.ev.mIdx) || 0, f = fac.get(x.ev.mIdx) || 1;
+    const bi = bIdx.get(x.ev.mIdx);
+    if (BAR_GLIDE.on && bi != null && x.ev.barLen > 0) { const ps = bi + Math.max(0, Math.min(1, (x.ev.barPos || 0) / x.ev.barLen)); sh = barGlide(shA, ps); f = barGlide(faA, ps); sh += barGlide(dlA, ps) / (f || 1); }
     x.n.pvel = clampV((x.r + sh + x.mk) * f * (x.n._secF || 1));
   }
 }
@@ -10530,6 +10551,42 @@ function popClimaxFactors(e){
    小節之間的倍率在小節中點之間線性內插(不會一小節一個台階),開頭補的量在前一段最後 upBars 小節(最多半段)慢慢漸強接上
    (不在進副歌那一下跳上去)。只往上補、不往下收;譜上力度記號寫了這次比較小聲(markDrop 以上)就照譜 */
 const SECTION_REPEAT = Object.assign({ kinds: { chorus: 1 }, maxLift: 1.3, markDrop: 3 }, window.SECTION_REPEAT_OVERRIDE || {});
+/* 音量照織度逐漸過渡(LOUD_GLIDE / popLoudGlide,2026-12 使用者:〈欲落未落〉第 27→28、34→35 小節「為什麼音量不是逐漸過渡」;非古典):
+   BAR_GLIDE 只把每小節的「力度」連成曲線,但音量還跟音符多寡有關——下一小節低音八度、音符一下變密時,力度差不多也會大聲一截
+   (第 27→28 小節合成後 −15.1 → −11.9 LUFS)。每小節估音量 = 10·log10(Σ pianoVelGain(力度)² ÷ 小節長度),
+   比後面 lookBars 小節內「那一小節的音量 − rateDb × 距離」還小的,補到那個值(最多 maxDb):變大聲之前提早漸強,不在小節線上跳上去。
+   只往上補(變小聲照樣是樂句結尾自然收);補的倍率放在小節中點、中間線性內插;中間譜上力度記號寫了變大(_lvl 不同)就照譜(作曲者寫的突強) */
+const LOUD_GLIDE = Object.assign({ on: true, rateDb: 2, maxDb: 3, lookBars: 4 }, window.LOUD_GLIDE_OVERRIDE || {});
+function popLoudGlide(){
+  const X = LOUD_GLIDE;
+  if (!X.on || !(X.rateDb > 0) || classicalProbInfo().p >= 0.5) return;
+  const bars = [];   // 照演奏順序:{ m, len, e, lvl, items:[{n, pos}] }
+  for (const ev of events) {
+    const ps = ev.notes.filter(n => !n.drum && n.freq && n.pvel != null);
+    let B = bars[bars.length - 1];
+    if (!B || B.m !== ev.mIdx || (ev.barPos != null && ev.barPos < B.lastPos - 1e-6)) { B = { m: ev.mIdx, len: ev.barLen > 0 ? ev.barLen : 1, e: 0, lvl: 0, k: 0, lastPos: -1, items: [] }; bars.push(B); }
+    if (ev.barPos != null) B.lastPos = ev.barPos;
+    const pos = B.len > 0 ? Math.max(0, Math.min(1, (ev.barPos || 0) / B.len)) : 0;
+    for (const n of ps) { const g = pianoVelGain(n.pvel); B.e += g * g; B.lvl += n._lvl || 0; B.k++; B.items.push({ n, pos }); }
+  }
+  if (bars.length < 3) return;
+  const L = bars.map(B => B.k ? 10 * Math.log10(B.e / B.len) : null), lv = bars.map(B => B.k ? B.lvl / B.k : null);
+  const add = bars.map((B, i) => {
+    if (L[i] == null) return 0;
+    let want = L[i];
+    for (let j = i + 1; j < bars.length && j - i <= X.lookBars; j++) {
+      if (L[j] == null) break;
+      if (Math.abs(lv[j] - lv[i]) > 0.02) break;   // 中間譜上寫了不同的力度(突強/突弱):照譜
+      want = Math.max(want, L[j] - X.rateDb * (j - i));
+    }
+    return Math.min(X.maxDb, want - L[i]);
+  });
+  if (!add.some(a => a > 0.05)) return;
+  bars.forEach((B, i) => { for (const { n, pos } of B.items) {
+    const db = barGlide(add, i + pos);
+    if (db > 0.01) n.pvel = Math.max(8, Math.min(124, n.pvel * Math.pow(10, db / 40)));   // 音量 ≈ 力度²:dB/40 → 力度倍數
+  } });
+}
 function popRepeatFloor(){
   const X = SECTION_REPEAT;
   if (!X || classicalProbInfo().p >= 0.5 || !scoreSections.length) return;
@@ -11374,7 +11431,9 @@ function computePianoDynamics(){
       const macroBar = fromEnd < PIANO_END.bars ? Math.max(0, Math.min(bar, auto.nb - PIANO_END.bars)) : bar;
       // 有和弦記號的非古典:固定 4/8 小節的弧線換成依和弦進行的樂句弧線 + 和聲張力
       const ho = hoSmooth ? hoSmooth[evIdx.get(ev)] : null;
-      let m = (auto.macro[macroBar] || 0) * (popSections ? PIANO_POP.macroWithSections : 1) + (ho ? archW * ho.v : archW * (arch(4, 4) + arch(8, 5)));
+      // 非古典:段落力度在小節中點之間線性內插(BAR_GLIDE;以前每小節一個值、換小節整個跳上去,〈欲落未落〉第 27→28 小節旋律 74 → 94)
+      const macroV = (pop && BAR_GLIDE.on && fromEnd >= PIANO_END.bars) ? barGlide(auto.macro, bar + pos, auto.nb - PIANO_END.bars) : (auto.macro[macroBar] || 0);
+      let m = macroV * (popSections ? PIANO_POP.macroWithSections : 1) + (ho ? archW * ho.v : archW * (arch(4, 4) + arch(8, 5)));
       if (secShape) m += archW * secShape[evIdx.get(ev)];   // 段落內的起伏:往段落高潮推、重複的樂句第二次更投入(SECTION_ARC)
       ev._chord = ho ? ho.chord : null;
       if (fromEnd < PIANO_END.bars && !popEnd) m += endContour(bar + pos);
@@ -11495,6 +11554,7 @@ function computePianoDynamics(){
   popMelodyOnTop();         // 安全網:旋律不要比同時彈的伴奏小聲
   popSectionJoin();         // 非古典:往下一段漸強時,下一段開頭不低於前一段結尾(SECTION_RISE;放在各項校正之後,結果才不會被後面的步驟改掉)
   popRepeatFloor();         // 非古典:後面的副歌不比前面的小聲(SECTION_REPEAT;放在 popSectionJoin 之後,跟它補過的副歌開頭比)
+  if (pop) popLoudGlide();  // 非古典:下一小節明顯比較大聲(織度變密)時提早漸強,每小節音量最多差 LOUD_GLIDE.rateDb(只往上補)
   if (pop) applyAccentRatios(true);   // 非古典的重音最後才加(見上面)
   pianoSongGain = 1; if (pop && !userPianoLib()) popVelocityScale();   // 自己的音源不縮:縮小是為了避開 Salamander 最硬的兩層,別的音源反而碰不到最亮的那層(變悶)   // 非古典:整首力度照比例縮、音量補回(POP_CEIL;放在重音之後,比例全部保留)
   pianoVelocityAsync(multiStaff);
