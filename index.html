@@ -12804,15 +12804,18 @@ function userPianoVoice(m, tm, when, vel, keyUp, damperAt, halfPedal, pedalDown,
   // 換踏板制音器落下時琴音照 ampeg_release 收掉、卻沒有放鍵錄音接著,聽起來一下子斷掉
   // 記下每個鍵什麼時候按著(給 sw_down 用);時間倒回去(跳轉/重播)就重來
   const HK = U.held || (U.held = new Map());
-  if (U.heldLast !== undefined && when < U.heldLast - 0.5) HK.clear();
+  if (U.heldLast !== undefined && when < U.heldLast - 0.5) { HK.clear(); if (U.symLast) U.symLast.clear(); }
   U.heldLast = when;
   { const a = HK.get(m) || []; a.push({ on: when, up: keyUp }); HK.set(m, a.filter(x => x.up > when - 1)); }
   const heldAt = (k, t) => { const a = HK.get(k); if (!a) return null; for (const x of a) if (x.on <= t + 1e-6 && x.up > t) return x; return null; };
   const relPlans = [];
   if (raw) {
     // trigger=release_key(放鍵機械聲)一律在放開琴鍵時、照那時的踏板;trigger=release 照上面的規則
-    const atKey = userPianoMatch(m, vq, pedAtUp, "release", rv).filter(r => r.relKey || r.susCC !== 64);
-    const atDmp = (pedAtUp ? userPianoMatch(m, vq, false, "release", rv) : userPianoMatch(m, vq, pedAtUp, "release", rv)).filter(r => !r.relKey && r.susCC === 64);
+    // 有 sw_down 的放鍵區域(300 Grand 的琴弦共鳴 CFX_SympRes:按著低音鍵、放開它的泛音鍵時,那條弦被帶動)也在放開琴鍵那一刻、照那時的踏板判斷,
+    // 不延到踏板放開(2026-12 使用者:〈欲落未落〉第 27、30、33 小節「不正常的琴弦聲音」——以前跟制音器聲一起延到換踏板,
+    // 踏板踩著時放開的音全部擠在放踏板那一刻觸發,第 30 小節一次 50 多個共鳴錄音;這組區域只在踏板放開〔locc64 0~63〕時才該響)
+    const atKey = userPianoMatch(m, vq, pedAtUp, "release", rv).filter(r => r.relKey || r.susCC !== 64 || r.swDown != null);
+    const atDmp = (pedAtUp ? userPianoMatch(m, vq, false, "release", rv) : userPianoMatch(m, vq, pedAtUp, "release", rv)).filter(r => !r.relKey && r.susCC === 64 && r.swDown == null);
     if (atKey.length) relPlans.push([keyUp, atKey, true]);
     if (atDmp.length) relPlans.push([damperAt, atDmp, !pedAtUp]);
   } else relPlans.push([damperAt, userPianoMatch(m, vq, pedAtUp, "release", rv), true]);
@@ -12820,7 +12823,11 @@ function userPianoVoice(m, tm, when, vel, keyUp, damperAt, halfPedal, pedalDown,
     // sw_down:那個鍵這時沒按著就不放;有按著的另外接一個音量,照那個鍵放開的時間收(off_by,用區域自己的 ampeg_release)
     const swList = rr.filter(r => r.swDown != null && heldAt(r.swDown, relAt));
     rr = rr.filter(r => r.swDown == null);
+    const SL = U.symLast || (U.symLast = new Map());
     for (const r of swList) {
+      // 同一條弦同一刻只響一次(按著好幾個低音鍵時,好幾組都會指到同一個錄音;以前同一個錄音疊 2~4 份)
+      if (Math.abs((SL.has(r.path) ? SL.get(r.path) : -9) - relAt) < 0.05) continue;
+      SL.set(r.path, relAt);
       const h = heldAt(r.swDown, relAt), sg = audioCtx.createGain(); sg.connect(getUserPianoBus());
       const o = userPianoPlayRegions([r], relAt, vq, gain, tm, sg);
       if (r.offBy != null && h.up < o.bufEnd) { const rel = Math.max(0.02, r.release); sg.gain.setValueAtTime(1, Math.max(relAt, h.up)); sg.gain.setTargetAtTime(0, Math.max(relAt, h.up), rel / 5);
