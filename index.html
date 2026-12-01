@@ -1070,6 +1070,8 @@ body.score-loaded.header-export-hidden #exportHdrBtn{display:none}
         <input type="range" id="userPianoSpace" min="0" max="100" step="5" value="0"><span id="userPianoSpaceVal">0</span></label>
       <label class="user-space" id="userPianoAlignRow" hidden data-i18n-attr="title:userPianoAlignTitle"><span data-i18n="userPianoAlign">左右對齊</span>
         <select id="userPianoAlign"><option value="0" data-i18n="userPianoAlignOff">原始</option><option value="1" data-i18n="userPianoAlignFull">對齊</option></select></label>
+      <button class="btn" type="button" id="userPianoMidiBtn" hidden data-i18n="userPianoMidi" data-i18n-attr="title:userPianoMidiTitle">MIDI 存成 WAV</button>
+      <input type="file" id="userPianoMidiFile" accept=".mid,.midi,audio/midi,audio/x-midi,application/octet-stream" hidden>
       <span id="userPianoInfo" class="switch-sub"></span>
       <input type="file" id="userPianoDir" webkitdirectory directory multiple hidden>
     </div>
@@ -1612,7 +1614,7 @@ const I18N = {
     statusDrumKitReady: "鼓音色就緒",
     statusLoadingPiano: "載入鋼琴音色中…{pct}%",
     statusPianoReady: "鋼琴已就緒",
-    userPianoLabel: "自己的音源", userPianoMaster: "母帶處理", userPianoAlign: "左右對齊", userPianoAlignOff: "原始", userPianoAlignFull: "對齊", userPianoAlignTitle: "兩支分開擺的麥克風錄的音源,同一個音到左右的時間差會讓部分頻率互相抵消(手機上變薄、耳機上中間空空的)。對齊 = 每個錄音載入時把左右的時間差修掉", userPianoSpace: "空間感", userPianoSpaceTitle: "加上真實音樂廳與房間的殘響(跟內建鋼琴同一份錄音),不改音源本身的聲音;0 = 照原廠,50 = 跟內建鋼琴一樣", userPianoMasterTitle: "打開:後方/房間麥克風降一點(比較乾淨),再走跟內建鋼琴一樣的母帶(低音尖峰控制、響度、手機喇叭補償);關掉:照 .sfz 原廠聲音直接輸出", userPianoPick: "選擇 SFZ 資料夾", userPianoOff: "改回內建", userPianoSfzAria: "選擇 SFZ 檔", userPianoMemAria: "自己的音源可以用多少記憶體", userPianoMemAuto: "記憶體:自動({gb} GB)", userPianoMemGB: "記憶體 {gb} GB", userPianoTrimmed: "。記憶體上限放不下完整錄音,部分長音的尾巴被截短,可以調高記憶體上限(太高可能讓分頁當掉)",
+    userPianoLabel: "自己的音源", userPianoMaster: "母帶處理", userPianoAlign: "左右對齊", userPianoAlignOff: "原始", userPianoAlignFull: "對齊", userPianoMidi: "MIDI 存成 WAV", userPianoMidiTitle: "選一份 MIDI 演奏,用目前的音源與設定離線彈一遍、存成 WAV(比對音色用;時間、力度、踏板照 MIDI)", userPianoMidiBusy: "MIDI 存成 WAV:{msg}", userPianoMidiDone: "已存成 WAV({name},{sec} 秒)", userPianoMidiFail: "MIDI 存成 WAV 失敗:{msg}", userPianoAlignTitle: "兩支分開擺的麥克風錄的音源,同一個音到左右的時間差會讓部分頻率互相抵消(手機上變薄、耳機上中間空空的)。對齊 = 每個錄音載入時把左右的時間差修掉", userPianoSpace: "空間感", userPianoSpaceTitle: "加上真實音樂廳與房間的殘響(跟內建鋼琴同一份錄音),不改音源本身的聲音;0 = 照原廠,50 = 跟內建鋼琴一樣", userPianoMasterTitle: "打開:後方/房間麥克風降一點(比較乾淨),再走跟內建鋼琴一樣的母帶(低音尖峰控制、響度、手機喇叭補償);關掉:照 .sfz 原廠聲音直接輸出", userPianoPick: "選擇 SFZ 資料夾", userPianoOff: "改回內建", userPianoSfzAria: "選擇 SFZ 檔", userPianoMemAria: "自己的音源可以用多少記憶體", userPianoMemAuto: "記憶體:自動({gb} GB)", userPianoMemGB: "記憶體 {gb} GB", userPianoTrimmed: "。記憶體上限放不下完整錄音,部分長音的尾巴被截短,可以調高記憶體上限(太高可能讓分頁當掉)",
     userPianoReady: "自己的音源已就緒({name})", userPianoNoSfz: "資料夾裡找不到 .sfz 檔", userPianoNoRegions: "這個 .sfz 裡沒有可用的取樣",
     userPianoLoading: "讀取音源中…", userPianoInfo: "{name}:{n} 個取樣區域{ped}(檔案只在這台電腦,不會上傳;重新整理後要再選一次)", userPianoPed: ",有踩踏板取樣", userPianoFail: "讀取失敗:{msg}", userPianoReselect: "上次用的是「{name}」。重新整理後要再選一次資料夾,現在是內建鋼琴。", expToneUser: "鋼琴音色:自己的音源({name})", expToneBuiltin: "鋼琴音色:內建",
     statusExportRangeInvalid: "匯出區間不正確,請確認開始/結束時間(結束需晚於開始至少0.5秒)",
@@ -1884,7 +1886,7 @@ const I18N = {
     statusDrumKitReady: "Drum sounds ready",
     statusLoadingPiano: "Loading piano sounds… {pct}%",
     statusPianoReady: "Piano ready",
-    userPianoLabel: "Own library", userPianoMaster: "Mastering", userPianoAlign: "L/R align", userPianoAlignOff: "Original", userPianoAlignFull: "Aligned", userPianoAlignTitle: "Libraries recorded with a spaced microphone pair reach left and right at slightly different times, which cancels some frequencies (thin on phones, hollow on headphones). Aligned removes that time difference from every recording as it loads", userPianoSpace: "Space", userPianoSpaceTitle: "Adds real concert-hall and room reverb (the same recordings as the built-in piano) without changing the library itself; 0 = as shipped, 50 = same as the built-in piano", userPianoMasterTitle: "On: lowers rear/room microphones a little (cleaner), then uses the same mastering as the built-in piano (bass peak control, loudness, phone speaker compensation). Off: plays the .sfz exactly as shipped", userPianoPick: "Choose SFZ folder", userPianoOff: "Use built-in", userPianoSfzAria: "Choose SFZ file", userPianoMemAria: "How much memory your library may use", userPianoMemAuto: "Memory: auto ({gb} GB)", userPianoMemGB: "Memory {gb} GB", userPianoTrimmed: ". The full recordings don't fit in the memory limit, so some long tails are shortened; raise the limit (too high may crash the tab)",
+    userPianoLabel: "Own library", userPianoMaster: "Mastering", userPianoAlign: "L/R align", userPianoAlignOff: "Original", userPianoAlignFull: "Aligned", userPianoMidi: "MIDI to WAV", userPianoMidiTitle: "Pick a MIDI performance; it is played offline with the current library and settings and saved as WAV (for tone comparison; timing, velocity and pedal follow the MIDI)", userPianoMidiBusy: "MIDI to WAV: {msg}", userPianoMidiDone: "Saved WAV ({name}, {sec} s)", userPianoMidiFail: "MIDI to WAV failed: {msg}", userPianoAlignTitle: "Libraries recorded with a spaced microphone pair reach left and right at slightly different times, which cancels some frequencies (thin on phones, hollow on headphones). Aligned removes that time difference from every recording as it loads", userPianoSpace: "Space", userPianoSpaceTitle: "Adds real concert-hall and room reverb (the same recordings as the built-in piano) without changing the library itself; 0 = as shipped, 50 = same as the built-in piano", userPianoMasterTitle: "On: lowers rear/room microphones a little (cleaner), then uses the same mastering as the built-in piano (bass peak control, loudness, phone speaker compensation). Off: plays the .sfz exactly as shipped", userPianoPick: "Choose SFZ folder", userPianoOff: "Use built-in", userPianoSfzAria: "Choose SFZ file", userPianoMemAria: "How much memory your library may use", userPianoMemAuto: "Memory: auto ({gb} GB)", userPianoMemGB: "Memory {gb} GB", userPianoTrimmed: ". The full recordings don't fit in the memory limit, so some long tails are shortened; raise the limit (too high may crash the tab)",
     userPianoReady: "Own piano ready ({name})", userPianoNoSfz: "No .sfz file in this folder", userPianoNoRegions: "No usable samples in this .sfz",
     userPianoLoading: "Reading library…", userPianoInfo: "{name}: {n} regions{ped} (files stay on this computer; choose again after reloading)", userPianoPed: ", with pedal-down samples", userPianoFail: "Could not read: {msg}", userPianoReselect: "Last time you used “{name}”. Choose the folder again after reloading; the built-in piano is playing now.", expToneUser: "Piano sound: own library ({name})", expToneBuiltin: "Piano sound: built-in",
     statusExportRangeInvalid: "Invalid export range — check start/end times (end must be at least 0.5s after start)",
@@ -9267,6 +9269,7 @@ function userPianoUiUpdate(){
   $("userPianoMasterRow").hidden = !on;
   $("userPianoSpaceRow").hidden = !on;
   $("userPianoAlignRow").hidden = !on;
+  $("userPianoMidiBtn").hidden = !on;
   const sel = $("userPianoSfz");
   sel.hidden = !(on && userPiano.sfzList.length > 1);
   if (on) {
@@ -9294,6 +9297,110 @@ async function userPianoUse(fileList, pick){
   } catch (e) { console.error(e); if (alive()) $("userPianoInfo").textContent = T("userPianoFail", { msg: e.message || e }); }
   finally { if (alive()) { $("userPianoSfz").disabled = false; if (userPianoPending) { userPianoPending = null; } } }
 }
+/* MIDI 檔 → 演奏資料:notes {t 起音秒, d 時值, m 音高, v 力度, ped 起音時踩著延音踏板, damp 制音器落下的秒數(放鍵時還踩著就到踏板放開)},
+   pedals [[踩下, 放開]](CC64 ≥ 64)。跟 tools/audiotest/mid2json.py 同一套規則。支援 format 0/1、running status、速度變化 */
+function parseMidiPerformance(ab){
+  const b = new Uint8Array(ab); let o = 0;
+  const u32 = () => (b[o++] << 24 | b[o++] << 16 | b[o++] << 8 | b[o++]) >>> 0, u16 = () => (b[o++] << 8) | b[o++];
+  const vlq = () => { let v = 0, c; do { c = b[o++]; v = (v << 7) | (c & 0x7f); } while (c & 0x80 && o < b.length); return v; };
+  const tag = () => String.fromCharCode(b[o], b[o + 1], b[o + 2], b[o + 3]);
+  if (tag() !== "MThd") throw new Error("not a MIDI file");
+  o += 4; const hl = u32(), h0 = o; u16(); const ntr = u16(), div = u16(); o = h0 + hl;
+  if (div & 0x8000) throw new Error("SMPTE time not supported");
+  const ev = [];   // [tick, 種類, ...]
+  for (let tr = 0; tr < ntr && o + 8 <= b.length; tr++) {
+    const id = tag(); o += 4; const len = u32(), end = Math.min(b.length, o + len);
+    if (id !== "MTrk") { o = end; continue; }
+    let tk = 0, run = 0;
+    while (o < end) {
+      tk += vlq(); let st = b[o];
+      if (st & 0x80) o++; else st = run;
+      if (st === 0xff) { const ty = b[o++], l = vlq(); if (ty === 0x51 && l === 3) ev.push([tk, 0, (b[o] << 16) | (b[o + 1] << 8) | b[o + 2]]); o += l; continue; }
+      if (st === 0xf0 || st === 0xf7) { o += vlq(); continue; }
+      run = st; const hi = st & 0xf0;
+      const d1 = b[o++], d2 = (hi === 0xc0 || hi === 0xd0) ? 0 : b[o++];
+      if (hi === 0x90 && d2 > 0) ev.push([tk, 1, d1, d2]);
+      else if (hi === 0x80 || hi === 0x90) ev.push([tk, 2, d1]);
+      else if (hi === 0xb0 && d1 === 64) ev.push([tk, 3, d2]);
+    }
+    o = end;
+  }
+  ev.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  let lastTk = 0, sec = 0, usq = 500000;
+  const on = new Map(), notes = [], ped = []; let pdown = null;
+  for (const e of ev) {
+    sec += (e[0] - lastTk) * usq / 1e6 / div; lastTk = e[0];
+    if (e[1] === 0) usq = e[2];
+    else if (e[1] === 1) { const q = on.get(e[2]); if (q) notes.push([q[0], sec, e[2], q[1]]); on.set(e[2], [sec, e[3]]); }
+    else if (e[1] === 2) { const q = on.get(e[2]); if (q) { notes.push([q[0], sec, e[2], q[1]]); on.delete(e[2]); } }
+    else if (e[2] >= 64) { if (pdown == null) pdown = sec; }
+    else if (pdown != null) { ped.push([pdown, sec]); pdown = null; }
+  }
+  for (const [m, q] of on) notes.push([q[0], sec, m, q[1]]);
+  if (pdown != null) ped.push([pdown, sec]);
+  const pedEnd = x => { for (const [a, c] of ped) if (a <= x && x < c) return c; return null; };
+  const out = notes.filter(n => n[2] >= 21 && n[2] <= 108).map(([a, c, m, v]) => { const pe = pedEnd(c); return { t: a, d: Math.max(0.01, c - a), m, v, ped: pedEnd(a) != null, damp: pe != null ? Math.max(c, pe) : c }; });
+  out.sort((x, y) => x.t - y.t);
+  if (!out.length) throw new Error("no notes");
+  return { notes: out, pedals: ped, end: Math.max(...out.map(n => n.damp)) };
+}
+/* 用自己的音源彈一份 MIDI 演奏、存成 WAV(?pro,使用者 2026-12:拿 MAESTRO 真人演奏的 MIDI 跟同一場的真實錄音比音色,不用自己錄音)。
+   時間、力度、踏板全照 MIDI,不經過彈性速度、自動力度與演奏規則;聲音照目前的設定(母帶處理、空間感、左右對齊),
+   輸出 = 限幅器之前的立體聲 32-bit float(不削波;比對時再對齊響度)。暫時把 audioCtx 換成 OfflineAudioContext(跟快速匯出同一套保存/還原) */
+async function renderMidiToWav(file, onStatus){
+  const U = userPiano; if (!U) throw new Error("no library");
+  const d = parseMidiPerformance(await file.arrayBuffer());
+  onStatus && onStatus(d.notes.length + " notes · " + d.end.toFixed(0) + " s");
+  ensureAudio();
+  if (!pianoMan) for (const base of PIANO_BASES) { try { const r = await fetch(base + "manifest.json"); if (r.ok) { pianoMan = await r.json(); pianoBase = base; break; } } catch (e) {} }
+  if (!pianoMan) throw new Error("manifest");
+  const sr = 48000, T0 = 0.2, len = Math.ceil((d.end + T0 + 4) * sr);
+  const saved = {}; for (const k of EXPORT_AUDIO_KEEP) saved[k] = eval(k);
+  const savedNeeds = userPianoNeeds, savedGain = pianoSongGain, savedOn = U.onsets, savedHeld = U.held;
+  // 這份 MIDI 要用到的錄音(原本的力度是 core;±4 與換層漸層的相鄰層記憶體不夠時先放棄)
+  userPianoNeeds = (UU = userPiano) => {
+    const need = new Map(), core = new Set(); need.core = core;
+    for (const n of d.notes) {
+      const sound = n.damp - n.t + 1, x = userXfade(UU);
+      for (const [v0, c] of [[n.v, 1], [n.v - 4 - x, 0], [n.v - 4, 0], [n.v + 4, 0], [n.v + 4 + x, 0]]) {
+        const v = userVelFor(v0, UU), add = (r, sec) => { need.set(r.path, Math.max(need.get(r.path) || 0, sec)); if (c) core.add(r.path); };
+        for (const r of userPianoMatch(n.m, v, n.ped, "attack", null, UU)) add(r, sound);
+        for (const r of userPianoMatch(n.m, v, false, "release", null, UU)) add(r, 0);
+        for (const r of userPianoMatch(n.m, v, true, "release", null, UU)) add(r, 0);
+      }
+    }
+    return need;
+  };
+  let buf;
+  try {
+    audioCtx = new OfflineAudioContext(2, len, sr);
+    initAudioGraph();
+    masterOut.disconnect();
+    masterBus.connect(audioCtx.destination);   // 限幅器之前
+    onStatus && onStatus("loading");
+    await userPianoLoadNeeded(() => true, true, U);
+    U.ready = true;
+    pianoSongGain = 1; U.onsets = []; U.held = new Map(); pianoResetVoices();
+    const hz = m => 440 * Math.pow(2, (m - 69) / 12);
+    let miss = 0;
+    for (const n of d.notes) if (playPianoNote(hz(n.m), T0 + n.t, n.d, false, n.ped, T0 + n.damp, null, n.v, false) === false) miss++;
+    if (miss) console.warn("MIDI 存成 WAV:" + miss + " 個音沒有錄音可播");
+    onStatus && onStatus("rendering");
+    buf = await audioCtx.startRendering();
+  } finally {
+    for (const k of EXPORT_AUDIO_KEEP) eval(k + " = saved['" + k + "']");
+    userPianoNeeds = savedNeeds; pianoSongGain = savedGain; U.onsets = savedOn; U.held = savedHeld; pianoResetVoices();
+  }
+  // 32-bit float WAV,從 T0 開始
+  const off = Math.round(T0 * sr), n = buf.length - off, L = buf.getChannelData(0), R = buf.getChannelData(1);
+  const ab = new ArrayBuffer(44 + n * 8), dv = new DataView(ab), w = (o, t) => { for (let i = 0; i < t.length; i++) dv.setUint8(o + i, t.charCodeAt(i)); };
+  w(0, "RIFF"); dv.setUint32(4, 36 + n * 8, true); w(8, "WAVE"); w(12, "fmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 3, true); dv.setUint16(22, 2, true);
+  dv.setUint32(24, sr, true); dv.setUint32(28, sr * 8, true); dv.setUint16(32, 8, true); dv.setUint16(34, 32, true); w(36, "data"); dv.setUint32(40, n * 8, true);
+  const f32 = new Float32Array(ab, 44); for (let i = 0; i < n; i++) { f32[2 * i] = L[off + i]; f32[2 * i + 1] = R[off + i]; }
+  const base = file.name.replace(/\.midi?$/i, ""), lib = (U.sfzName || U.name || "sfz").split("/").pop().replace(/\.sfz$/i, "");
+  return { blob: new Blob([ab], { type: "audio/wav" }), name: base + "__" + lib.replace(/[^\w.-]+/g, "_") + ".wav", sec: n / sr };
+}
+window.renderMidiToWav = renderMidiToWav;   // 測試用
 function initUserPianoUi(){
   if (!proMode()) return;
   $("userPianoBox").hidden = false;
@@ -9326,6 +9433,19 @@ function initUserPianoUi(){
   const aln = $("userPianoAlign");
   aln.value = String(userPianoAlignAmt());
   aln.addEventListener("change", () => { try { localStorage.setItem("ss_userPianoAlign", +aln.value > 0 ? "1" : "0"); } catch (e) {} if (userPiano) { userPiano.buf.clear(); userPiano.alignStats = null; userPianoReload(); } });
+  // MIDI 存成 WAV(比對音色用,見 renderMidiToWav)
+  $("userPianoMidiBtn").addEventListener("click", () => $("userPianoMidiFile").click());
+  $("userPianoMidiFile").addEventListener("change", async e => {
+    const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f || !userPiano) return;
+    const btn = $("userPianoMidiBtn"), info = $("userPianoInfo"); btn.disabled = true;
+    try {
+      const r = await renderMidiToWav(f, msg => { info.textContent = T("userPianoMidiBusy", { msg }); });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(r.blob); a.download = r.name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      info.textContent = T("userPianoMidiDone", { name: r.name, sec: r.sec.toFixed(1) });
+    } catch (err) { console.error(err); info.textContent = T("userPianoMidiFail", { msg: err.message || err }); }
+    finally { btn.disabled = false; }
+  });
   mem.addEventListener("change", () => { try { if (mem.value) localStorage.setItem("ss_userPianoMem", mem.value); else localStorage.removeItem("ss_userPianoMem"); } catch (e) {} if (userPiano) userPianoReload(); });
 }
 
