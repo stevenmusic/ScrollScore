@@ -9439,8 +9439,8 @@ function initUserPianoUi(){
   aln.addEventListener("change", () => { try { localStorage.setItem("ss_userPianoAlign", +aln.value > 0 ? "1" : "0"); } catch (e) {} if (userPiano) { userPiano.buf.clear(); userPiano.alignStats = null; userPianoReload(); } });
   // 力度音色(USER_PIANO_VELTONE):之後彈的音照新的設定
   const vtn = $("userPianoVelTone");
-  try { vtn.checked = localStorage.getItem("ss_userPianoVelTone") === "1"; } catch (e) {}
-  vtn.addEventListener("change", () => { try { if (vtn.checked) localStorage.setItem("ss_userPianoVelTone", "1"); else localStorage.removeItem("ss_userPianoVelTone"); } catch (e) {} });
+  try { vtn.checked = localStorage.getItem("ss_userPianoVelTone") !== "0"; } catch (e) { vtn.checked = true; }
+  vtn.addEventListener("change", () => { try { localStorage.setItem("ss_userPianoVelTone", vtn.checked ? "1" : "0"); } catch (e) {} });
   // MIDI 存成 WAV(比對音色用,見 renderMidiToWav)
   $("userPianoMidiBtn").addEventListener("click", () => $("userPianoMidiFile").click());
   $("userPianoMidiFile").addEventListener("change", async e => {
@@ -12678,13 +12678,13 @@ function userPianoXLag(pa, pb, U = userPiano){
 /* 力度音色(USER_PIANO_VELTONE,使用者 2026-12 選做,預設關;只用在 300 Grand):用 MAESTRO 真人演奏的 MIDI 讓 300 Grand 彈(MIDI 存成 WAV),
    跟同一場的真實錄音逐音比——力度 → 音量很準(每 10 力度差 0.4dB),但力度 → 亮度的變化只有真鋼琴的一半左右
    (同一個音 300 Grand 減真鋼琴:力度 20~40 亮 7.5dB、80~100 暗 7.9dB;四段同方向)。每個音加一個 freq 高頻架,
-   力度 v0 以下 db0、v1 以上 db1、中間線性:輕彈稍暗、重彈稍亮。設定「力度音色」#userPianoVelTone,記在 ss_userPianoVelTone("1" = 開) */
+   力度 v0 以下 db0、v1 以上 db1、中間線性:輕彈稍暗、重彈稍亮。設定「力度音色」#userPianoVelTone,記在 ss_userPianoVelTone(預設開,"0" = 關) */
 const USER_PIANO_VELTONE = Object.assign({ only: /300[ _-]?grand/i, freq: 2000, v0: 30, v1: 100, db0: -4, db1: 4 }, window.USER_PIANO_VELTONE_OVERRIDE || {});
 function userPianoVelToneFits(U = userPiano){ const L = USER_PIANO_VELTONE.only; return !!(U && (!L || L.test(String(U.sfzName || U.name || "")))); }
 function userPianoVelToneOn(){
   if (!userPianoVelToneFits()) return false;
   if (USER_PIANO_VELTONE.on != null) return !!USER_PIANO_VELTONE.on;
-  try { return localStorage.getItem("ss_userPianoVelTone") === "1"; } catch (e) { return false; }
+  try { return localStorage.getItem("ss_userPianoVelTone") !== "0"; } catch (e) { return true; }   // 預設開(使用者 2026-12);關掉存 "0"
 }
 function userPianoVelToneDb(v){ const V = USER_PIANO_VELTONE, x = Math.max(0, Math.min(1, (v - V.v0) / (V.v1 - V.v0))); return V.db0 + (V.db1 - V.db0) * x; }
 const USER_PIANO_ALIGN = Object.assign({ maxMs: 4, win: 0.5, minSec: 0.2, minCorr: 0.3, minGain: 0.1, lo: 60, hi: 2000 }, window.USER_PIANO_ALIGN_OVERRIDE || {});
