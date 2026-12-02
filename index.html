@@ -10349,7 +10349,7 @@ const POP_CAL_DEFAULT = { bar: 0.45, contour: 0.7, inBar: 0.8 };
    2026-10 力度規則整理:以前含段落表 ×2 與倍率,副歌因為名字被算兩次),高於整首第 lo 百分位的小節依 smoothstep 乘到 1 + lift、
    低於第 qlo 百分位的依 smoothstep 乘到 1 − drop,倍率前後小節平滑兩次(約兩小節漸進)。跟小節校正 bar 同一份能量、同一個基準,一次算出每小節的目標。
    有力度記號時倍率開根號 */
-const POP_CLIMAX = Object.assign({ lo: 60, hi: 92, lift: 0.24, qlo: 40, qbot: 5, drop: 0.10 }, window.POP_CLIMAX_OVERRIDE || {});
+const POP_CLIMAX = Object.assign({ lo: 60, hi: 92, lift: 0.24, qlo: 40, qbot: 5, drop: 0.10, add: true }, window.POP_CLIMAX_OVERRIDE || {});
 /* 旋律每半音力度與旋律/其他差距照真人(第二輪,使用者 2026-10「要接近真人」;POP_EXPOSE):Pop1K7 慢歌真人「每個同時起音群的最高音(≥ C4,skyline)」
    的力度,離前後 8 個最高音平均的高低 vs 音高,每半音 0.47(四分位 0.31~0.62)。skyline 裡混了「旋律休息時露在最上面的伴奏音」(多數是右手單音音型的內聲部),
    太輕的話旋律與它們的角色力度差會被量成「旋律起伏」。做法(非古典,看樂譜結構):① 「露在最上面的伴奏」= 同時起音的音裡最高、≥ C4、不是旋律音(n.pmel),
@@ -10526,8 +10526,11 @@ function popDynamicsCalibrate(){
   for (const x of notes) {
     let sh = shift.get(x.ev.mIdx) || 0, f = fac.get(x.ev.mIdx) || 1;
     const bi = bIdx.get(x.ev.mIdx);
-    if (BAR_GLIDE.on && bi != null && x.ev.barLen > 0) { const ps = bi + Math.max(0, Math.min(1, (x.ev.barPos || 0) / x.ev.barLen)); sh = barGlide(shA, ps); f = barGlide(faA, ps); sh += barGlide(dlA, ps) / (f || 1); }
-    x.n.pvel = clampV((x.r + sh + x.mk) * f * (x.n._secF || 1));
+    let tb = bi != null ? e[bi] + shA[bi] : null, dl = 0;
+    if (BAR_GLIDE.on && bi != null && x.ev.barLen > 0) { const ps = bi + Math.max(0, Math.min(1, (x.ev.barPos || 0) / x.ev.barLen)); sh = barGlide(shA, ps); f = barGlide(faA, ps); dl = barGlide(dlA, ps); tb = barGlide(e, ps) + sh; }
+    // 高潮倍率加在小節大小上(POP_CLIMAX.add):整小節多/少 (倍率 − 1) × 這小節的目標,同一小節裡音和音的差距不跟著放大
+    if (POP_CLIMAX.add && tb != null) x.n.pvel = clampV((x.r + sh + x.mk + dl + (f - 1) * tb) * (x.n._secF || 1));
+    else x.n.pvel = clampV((x.r + sh + x.mk + dl / (f || 1)) * f * (x.n._secF || 1));
   }
 }
 /* 高潮倍率(POP_CLIMAX):每小節能量(popDynamicsCalibrate 的 r,不含段落名稱、譜上力度記號)→ 倍率,前後小節平滑兩次 */
@@ -10595,7 +10598,7 @@ function popAccompSteady(){
    (第 27→28 小節合成後 −15.1 → −11.9 LUFS)。每小節估音量 = 10·log10(Σ pianoVelGain(力度)² ÷ 小節長度),
    比後面 lookBars 小節內「那一小節的音量 − rateDb × 距離」還小的,補到那個值(最多 maxDb):變大聲之前提早漸強,不在小節線上跳上去。
    只往上補(變小聲照樣是樂句結尾自然收);補的倍率放在小節中點、中間線性內插;中間譜上力度記號寫了變大(_lvl 不同)就照譜(作曲者寫的突強) */
-const LOUD_GLIDE = Object.assign({ on: true, rateDb: 2, maxDb: 3, lookBars: 4 }, window.LOUD_GLIDE_OVERRIDE || {});
+const LOUD_GLIDE = Object.assign({ on: false, rateDb: 2, maxDb: 3, lookBars: 4 }, window.LOUD_GLIDE_OVERRIDE || {});
 function popLoudGlide(){
   const X = LOUD_GLIDE;
   if (!X.on || !(X.rateDb > 0) || classicalProbInfo().p >= 0.5) return;
