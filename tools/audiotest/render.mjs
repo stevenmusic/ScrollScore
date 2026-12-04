@@ -24,6 +24,8 @@ const MIME = { ".html": "text/html", ".json": "application/json", ".flac": "audi
 const server = http.createServer((req, res) => {
   const u = decodeURIComponent(req.url.split("?")[0]);
   const SFZD = opt("sfzdir", null) && path.resolve(opt("sfzdir"));
+  const PLD = opt("pluckdir", null) && path.resolve(opt("pluckdir"));
+  if (PLD && u.startsWith("/__pluck/")) { const q = path.join(PLD, u.slice(9)); if (!fs.existsSync(q)) { res.writeHead(404); return res.end(); } res.writeHead(200); return fs.createReadStream(q).pipe(res); }
   const p = SFZD && u.startsWith("/__sfz/") ? path.join(SFZD, u.slice(7)) : path.join(ROOT, u);
   if (SFZD && u.startsWith("/__sfz/")) { if (!fs.existsSync(p)) { res.writeHead(404); return res.end(); } res.writeHead(200); return fs.createReadStream(p).pipe(res); }
   if (!p.startsWith(ROOT) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); return res.end(); }
@@ -36,7 +38,7 @@ const port = server.address().port;
 const browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
 const page = await browser.newPage();
 page.on("pageerror", e => console.error("[pageerror]", e.message));
-page.on("console", m => { if (m.type() === "error" || /自己的音源/.test(m.text()) || process.env.ALLLOG) console.error("[console]", m.text()); });
+page.on("console", m => { if (m.type() === "error" || /自己的音源|撥弦音源|^pluck /.test(m.text()) || process.env.ALLLOG) console.error("[console]", m.text()); });
 await page.route(/cdn\.jsdelivr\.net\/npm\/opensheetmusicdisplay/, r => r.fulfill({ path: require.resolve("opensheetmusicdisplay/build/opensheetmusicdisplay.min.js"), contentType: "text/javascript" }));
 await page.route(/cdn\.jsdelivr\.net\/npm\/jszip/, r => r.fulfill({ path: require.resolve("jszip/dist/jszip.min.js"), contentType: "text/javascript" }));
 await page.route(/raw\.githubusercontent\.com|tonejs\.github\.io|nbrosowsky/, r => r.abort());   // 只測本機取樣
@@ -54,9 +56,10 @@ await page.addInitScript(([taps, fixedSec]) => {
 // 環境變數:SPEAKER=1/0/ext 強制手機喇叭補償開/關/外接耳機等的低音補回(window.SPEAKER_PROFILE_OVERRIDE);NOWK=1 模擬 iPhone 沒有 AudioWorklet
 if (process.env.SPEAKER) await page.addInitScript(v => { window.SPEAKER_PROFILE_OVERRIDE = v === "ext" ? "external" : (v === "1"); }, process.env.SPEAKER);
 if (process.env.NOWK) await page.addInitScript(() => { window.FORCE_NO_WORKLET = true; });
+if (process.env.PLUCKDBG) await page.addInitScript(() => { window.__pluckDbg = true; });
 if (process.env.ALIGN) await page.addInitScript(v => { window.USER_PIANO_ALIGN_OVERRIDE = { amt: +v }; }, process.env.ALIGN);
 if (process.env.UPM) await page.addInitScript(v => { window.USER_PIANO_MASTER_OVERRIDE = JSON.parse(v); }, process.env.UPM);
-await page.goto(`http://127.0.0.1:${port}/index.html${opt("sfzdir", null) ? "?pro" : ""}`);
+await page.goto(`http://127.0.0.1:${port}/index.html${opt("sfzdir", null) || opt("pluckdir", null) ? "?pro" : ""}`);
 await page.waitForFunction(() => typeof loadScoreFile === "function");
 const inst = opt("inst", null);
 // --set '{"MASTER.makeup":1.4,"DRUM_BUS.makeup":0.8}':在樂譜載入前改全域設定物件的欄位
@@ -80,6 +83,20 @@ if (opt("sfzdir", null)) {
   await page.waitForFunction(() => typeof userPiano !== "undefined" && userPiano && userPiano.regions, null, { timeout: 120000 });
   if (opt("sfz", null)) await page.evaluate(n => { const k = userPiano.sfzList.find(x => x.endsWith(n.toLowerCase())); window.userPianoUse([...userPiano.files.values()], k); }, opt("sfz"));
   await page.waitForFunction(n => userPiano && (!n || userPiano.sfzName.endsWith(n.toLowerCase())), (opt("sfz", "") || "").toLowerCase(), { timeout: 120000 });
+}
+// --pluckdir 目錄 [--pluckmain 名稱] [--plucktrem 名稱|none]:自己的撥弦音源(USER_PLUCK,樂器 mandolin)
+if (opt("pluckdir", null)) {
+  const root = path.resolve(opt("pluckdir")), list = [];
+  const walk = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else list.push([path.relative(root, f).split(path.sep).join("/"), fs.statSync(f).size]); } };
+  walk(root);
+  await page.evaluate(async ([list, top, mainN, tremN]) => {
+    const fl = list.map(([rel, size]) => ({ name: rel.split("/").pop(), webkitRelativePath: top + "/" + rel, size,
+      text: () => fetch("/__pluck/" + rel.split("/").map(encodeURIComponent).join("/")).then(r => r.text()), arrayBuffer: () => fetch("/__pluck/" + rel.split("/").map(encodeURIComponent).join("/")).then(r => r.arrayBuffer()) }));
+    $("instrument").value = "mandolin";
+    await window.userPluckUse(fl);
+    const find = n => userPluck.arts.find(a => a.name.toLowerCase().includes(n.toLowerCase()));
+    if (mainN || tremN) await window.userPluckUse(fl, mainN ? find(mainN).v : userPluck.main.artV, tremN === "none" ? "" : tremN ? find(tremN).v : (userPluck.trem ? userPluck.trem.artV : ""));
+  }, [list, path.basename(root), opt("pluckmain", null), opt("plucktrem", null)]);
 }
 if (inst) await page.evaluate(i => { $("instrument").value = i; }, inst);
 const tempo = opt("tempo", null), reverb = opt("reverb", null);

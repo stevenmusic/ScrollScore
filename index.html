@@ -193,11 +193,12 @@ header h1 span{color:var(--ivory);font-weight:600}
 body:not(.header-prefs-moved) #headerPrefGroup{display:none}
 body.header-brand-hidden header .brand{display:none}
 .tempo-box{display:flex;align-items:center;gap:8px;font-size:var(--fs-sm);color:var(--muted);white-space:nowrap}
-#userPianoBox{flex-wrap:wrap;white-space:normal;margin-top:10px}
-#userPianoBox .switch-sub{flex-basis:100%;line-height:1.4}
-#userPianoBox[hidden],#userPianoBox [hidden]{display:none}
-#userPianoBox .user-space{display:flex;align-items:center;gap:8px;flex:1 1 220px;min-width:0}
-#userPianoBox .user-space input{flex:1;min-width:80px}
+#userPianoBox,#userPluckBox{flex-wrap:wrap;white-space:normal;margin-top:10px}
+#userPianoBox .switch-sub,#userPluckBox .switch-sub{flex-basis:100%;line-height:1.4}
+#userPianoBox[hidden],#userPianoBox [hidden],#userPluckBox[hidden],#userPluckBox [hidden]{display:none}
+#userPianoBox .user-space,#userPluckBox .user-space{display:flex;align-items:center;gap:8px;flex:1 1 220px;min-width:0}
+#userPianoBox .user-space input,#userPluckBox .user-space input{flex:1;min-width:80px}
+#userPluckBox .user-space select{flex:1;min-width:0;max-width:100%}
 #userPianoSpaceVal{min-width:2.2em;text-align:right;font-variant-numeric:tabular-nums}
 #expToneNote{margin-bottom:8px;color:var(--muted);font-size:var(--fs-xs)}
 #expToneNote[hidden]{display:none}
@@ -1048,6 +1049,8 @@ body.score-loaded.header-export-hidden #exportHdrBtn{display:none}
         <!-- 吉他不在選單裡(2026-10):找得到的吉他取樣授權不能上架(GPL / 不可商用)或品質、音域不夠,
              上架版不能出現未完成的功能。程式保留,要恢復就加回 <option value="guitar"> / <option value="guitarnylon"> -->
         <option value="drum" data-i18n="instDrum">鼓組</option>
+        <!-- 自己的撥弦音源(2026-12,只在 ?pro 打開:initUserPluckUi);一般網頁與 App 是 disabled,舊設定存了它會退回鋼琴 -->
+        <option value="mandolin" data-i18n="instMandolin" disabled hidden>曼陀林</option>
       </select>
       <span class="trans-group" role="group" data-i18n-attr="aria-label:transposeAria">
         <button class="btn" id="transDown" disabled title="降半音(請先載入樂譜)" data-i18n-attr="aria-label:transDownAria"><svg class="btn-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9"/></svg></button>
@@ -1077,6 +1080,21 @@ body.score-loaded.header-export-hidden #exportHdrBtn{display:none}
       <input type="file" id="userPianoMidiFile" accept=".mid,.midi,audio/midi,audio/x-midi,application/octet-stream" hidden>
       <span id="userPianoInfo" class="switch-sub"></span>
       <input type="file" id="userPianoDir" webkitdirectory directory multiple hidden>
+    </div>
+    <!-- 自己的撥弦音源(曼陀林等,2026-12,個人使用):只在 ?pro。撥奏/輪指各選一個 .sfz(或同一個 .sfz 的換音鍵) -->
+    <div class="tempo-box user-piano" id="userPluckBox" hidden>
+      <span class="row-label" data-i18n="userPluckLabel">撥弦音源</span>
+      <button class="btn" type="button" id="userPluckPick" data-i18n="userPianoPick">選擇 SFZ 資料夾</button>
+      <button class="btn" type="button" id="userPluckOff" hidden data-i18n="userPluckOff">移除</button>
+      <label class="user-space" id="userPluckMainRow" hidden><span data-i18n="userPluckMain">撥奏</span><select id="userPluckMain"></select></label>
+      <label class="user-space" id="userPluckTremRow" hidden><span data-i18n="userPluckTrem">輪指</span><select id="userPluckTrem"></select></label>
+      <label class="switch-row" id="userPluckAutoRow" hidden data-i18n-attr="title:userPluckAutoTitle">
+        <span class="switch"><input type="checkbox" id="userPluckAuto" checked><span class="switch-track"></span></span><span class="switch-text"><span data-i18n="userPluckAuto">長音自動輪指</span></span>
+      </label>
+      <label class="user-space" id="userPluckSpaceRow" hidden><span data-i18n="userPianoSpace">空間感</span>
+        <input type="range" id="userPluckSpace" min="0" max="100" step="5" value="30"><span id="userPluckSpaceVal">30</span></label>
+      <span id="userPluckInfo" class="switch-sub"></span>
+      <input type="file" id="userPluckDir" webkitdirectory directory multiple hidden>
     </div>
   </div>
 
@@ -1619,6 +1637,7 @@ const I18N = {
     statusPianoReady: "鋼琴已就緒",
     userPianoLabel: "自己的音源", userPianoMaster: "母帶處理", userPianoAlign: "左右對齊", userPianoAlignOff: "原始", userPianoAlignFull: "對齊", userPianoVelTone: "力度音色", userPianoVelToneTitle: "輕彈稍暗、重彈稍亮(每個音依力度加一點高頻,約 ±4dB);跟真鋼琴比,這套音源輕重之間的音色變化只有一半左右", userPianoMidi: "MIDI 存成 WAV", userPianoMidiTitle: "選一份 MIDI 演奏,用目前的音源與設定離線彈一遍、存成 WAV(比對音色用;時間、力度、踏板照 MIDI)", userPianoMidiBusy: "MIDI 存成 WAV:{msg}", userPianoMidiDone: "已存成 WAV({name},{sec} 秒)", userPianoMidiFail: "MIDI 存成 WAV 失敗:{msg}", userPianoAlignTitle: "兩支分開擺的麥克風錄的音源,同一個音到左右的時間差會讓部分頻率互相抵消(手機上變薄、耳機上中間空空的)。對齊 = 每個錄音載入時把左右的時間差修掉", userPianoSpace: "空間感", userPianoSpaceTitle: "加上真實音樂廳與房間的殘響(跟內建鋼琴同一份錄音),不改音源本身的聲音;0 = 照原廠,50 = 跟內建鋼琴一樣", userPianoMasterTitle: "打開:後方/房間麥克風降一點(比較乾淨),再走跟內建鋼琴一樣的母帶(低音尖峰控制、響度、手機喇叭補償);關掉:照 .sfz 原廠聲音直接輸出", userPianoPick: "選擇 SFZ 資料夾", userPianoOff: "改回內建", userPianoSfzAria: "選擇 SFZ 檔", userPianoMemAria: "自己的音源可以用多少記憶體", userPianoMemAuto: "記憶體:自動({gb} GB)", userPianoMemGB: "記憶體 {gb} GB", userPianoTrimmed: "。記憶體上限放不下完整錄音,部分長音的尾巴被截短,可以調高記憶體上限(太高可能讓分頁當掉)",
     userPianoReady: "自己的音源已就緒({name})", userPianoNoSfz: "資料夾裡找不到 .sfz 檔", userPianoNoRegions: "這個 .sfz 裡沒有可用的取樣",
+    instMandolin: "曼陀林", userPluckLabel: "撥弦音源", userPluckOff: "移除", userPluckMain: "撥奏", userPluckTrem: "輪指", userPluckTremNone: "(不用,拆成快速重撥)", userPluckAuto: "長音自動輪指", userPluckAutoTitle: "譜上沒寫輪指,但音很長(約 1.2 秒以上、不是斷奏)時也用輪指錄音(曼陀林彈長音的慣例)", userPluckNone: "曼陀林要先選音源資料夾,現在是合成的撥弦聲。", userPluckInfo: "{name}:音域 {lo}~{hi}{trem}(超出的音移八度;檔案只在這台電腦,重新整理後要再選一次)", userPluckHasTrem: ",有輪指", userPluckNoTrem: ",沒有輪指錄音(譜上的輪指拆成快速重撥)", userPluckRR: "。記憶體不夠,輪替錄音只載前 {n} 個",
     userPianoLoading: "讀取音源中…", userPianoInfo: "{name}:{n} 個取樣區域{ped}(檔案只在這台電腦,不會上傳;重新整理後要再選一次)", userPianoPed: ",有踩踏板取樣", userPianoFail: "讀取失敗:{msg}", userPianoReselect: "上次用的是「{name}」。重新整理後要再選一次資料夾,現在是內建鋼琴。", expToneUser: "鋼琴音色:自己的音源({name})", expToneBuiltin: "鋼琴音色:內建",
     statusExportRangeInvalid: "匯出區間不正確,請確認開始/結束時間(結束需晚於開始至少0.5秒)",
     errScoreNotFound: "找不到樂譜",
@@ -1891,6 +1910,7 @@ const I18N = {
     statusPianoReady: "Piano ready",
     userPianoLabel: "Own library", userPianoMaster: "Mastering", userPianoAlign: "L/R align", userPianoAlignOff: "Original", userPianoAlignFull: "Aligned", userPianoVelTone: "Velocity tone", userPianoVelToneTitle: "Soft notes slightly darker, loud notes slightly brighter (about ±4 dB of treble per note by velocity); compared with a real piano, this library changes tone with velocity only about half as much", userPianoMidi: "MIDI to WAV", userPianoMidiTitle: "Pick a MIDI performance; it is played offline with the current library and settings and saved as WAV (for tone comparison; timing, velocity and pedal follow the MIDI)", userPianoMidiBusy: "MIDI to WAV: {msg}", userPianoMidiDone: "Saved WAV ({name}, {sec} s)", userPianoMidiFail: "MIDI to WAV failed: {msg}", userPianoAlignTitle: "Libraries recorded with a spaced microphone pair reach left and right at slightly different times, which cancels some frequencies (thin on phones, hollow on headphones). Aligned removes that time difference from every recording as it loads", userPianoSpace: "Space", userPianoSpaceTitle: "Adds real concert-hall and room reverb (the same recordings as the built-in piano) without changing the library itself; 0 = as shipped, 50 = same as the built-in piano", userPianoMasterTitle: "On: lowers rear/room microphones a little (cleaner), then uses the same mastering as the built-in piano (bass peak control, loudness, phone speaker compensation). Off: plays the .sfz exactly as shipped", userPianoPick: "Choose SFZ folder", userPianoOff: "Use built-in", userPianoSfzAria: "Choose SFZ file", userPianoMemAria: "How much memory your library may use", userPianoMemAuto: "Memory: auto ({gb} GB)", userPianoMemGB: "Memory {gb} GB", userPianoTrimmed: ". The full recordings don't fit in the memory limit, so some long tails are shortened; raise the limit (too high may crash the tab)",
     userPianoReady: "Own piano ready ({name})", userPianoNoSfz: "No .sfz file in this folder", userPianoNoRegions: "No usable samples in this .sfz",
+    instMandolin: "Mandolin", userPluckLabel: "Plucked library", userPluckOff: "Remove", userPluckMain: "Picked", userPluckTrem: "Tremolo", userPluckTremNone: "(none: fast repeated picks)", userPluckAuto: "Auto tremolo on long notes", userPluckAutoTitle: "Use the tremolo recordings for long notes (about 1.2 s or more, not staccato) even when the score has no tremolo mark, as mandolin players usually do", userPluckNone: "Choose a library folder for the mandolin first; a synthesized pluck is playing now.", userPluckInfo: "{name}: recorded {lo}–{hi}{trem} (notes outside move by octaves; files stay on this computer, choose again after reloading)", userPluckHasTrem: ", with tremolo", userPluckNoTrem: ", no tremolo recordings (score tremolos become fast repeated picks)", userPluckRR: ". Not enough memory: only the first {n} round robins are loaded",
     userPianoLoading: "Reading library…", userPianoInfo: "{name}: {n} regions{ped} (files stay on this computer; choose again after reloading)", userPianoPed: ", with pedal-down samples", userPianoFail: "Could not read: {msg}", userPianoReselect: "Last time you used “{name}”. Choose the folder again after reloading; the built-in piano is playing now.", expToneUser: "Piano sound: own library ({name})", expToneBuiltin: "Piano sound: built-in",
     statusExportRangeInvalid: "Invalid export range — check start/end times (end must be at least 0.5s after start)",
     errScoreNotFound: "Score not found",
@@ -4747,6 +4767,7 @@ async function renderScore(xmlText){
   computePianoDynamics();
   computeGuitarDynamics();
   if (currentInstrument() === "piano" && pianoManPromise && !pianoFallback) loadPianoSamples(); // 移調/改速度記號後用到的音可能不同
+  if (currentInstrument() === "mandolin") trackLoad(userPluckLoad());
   rebuildKeyboardRange();
   resizeKeyboardCanvas(); // 可見白鍵數量隨這首曲子的音域改變,鍵盤高度要跟著重新算才會維持真實比例
   drawKeyboardLive(0); // resize會清空canvas畫面,不補畫的話鍵盤要等到按下播放才會出現,載入完成後應該馬上看到鍵盤
@@ -6606,9 +6627,11 @@ function buildMeasurePixels(){
    這裡不管目前選的是不是吉他樂器都會算(反正很便宜),只有播放吉他/古典吉他時才會用到。 */
 const GUITAR_OPEN_STRINGS = [40, 45, 50, 55, 59, 64]; // 標準調弦,第6弦(最低)到第1弦(最高):E2 A2 D3 G3 B3 E4
 const GUITAR_MAX_FRET = 12; // 一般記譜極少用到12格以上的把位,超過的話视为無法用這條弦彈,不列入候選
+/* 曼陀林(USER_PLUCK):4 組複弦 G3 D4 A4 E5,常用到 17 格。只有空弦會延音(按弦的音手指一離開就停;真人彈旋律時按弦的音不會一直響) */
+const MANDO_OPEN_STRINGS = [55, 62, 69, 76], MANDO_MAX_FRET = 17;
 function computeGuitarStringRinging(){
   for (const ev of events) {
-    for (const n of ev.notes) { n.guitarRingEndWhole = null; n.gstr = null; } // 先清空,非吉他音符/超出音域的音符維持 null(不套用延音)
+    for (const n of ev.notes) { n.guitarRingEndWhole = null; n.gstr = null; n.mandoRingEndWhole = null; n.mstr = null; n.mfret = null; } // 先清空,非吉他音符/超出音域的音符維持 null(不套用延音)
   }
   if (!measureRanges.length) return;
   for (const m of measureRanges) {
@@ -6625,36 +6648,42 @@ function computeGuitarStringRinging(){
         passes.get(off).push({ n, tWhole: ev.tWhole, midi: Math.round(freqToMidi(n.freq)) });
       }
     }
-    for (const [off, items] of passes) ringOneMeasure(items, m.end + parseFloat(off));
+    for (const [off, items] of passes) {
+      ringOneMeasure(items, m.end + parseFloat(off));
+      ringOneMeasure(items, m.end + parseFloat(off), MANDO_OPEN_STRINGS, MANDO_MAX_FRET, "mstr", "mandoRingEndWhole");
+    }
   }
 }
-function ringOneMeasure(items, mEnd){
+function ringOneMeasure(items, mEnd, OPEN = GUITAR_OPEN_STRINGS, MAXF = GUITAR_MAX_FRET, kStr = "gstr", kEnd = "guitarRingEndWhole"){
   {
     items.sort((a, b) => a.tWhole - b.tWhole || a.midi - b.midi);
-    const stringOccupant = new Array(6).fill(null); // 目前佔用該弦、還在響的音符 item
+    const NS = OPEN.length, mando = kStr === "mstr";
+    const stringOccupant = new Array(NS).fill(null); // 目前佔用該弦、還在響的音符 item
     for (const item of items) {
       const candidates = [];
-      for (let s = 0; s < 6; s++) {
-        const fret = item.midi - GUITAR_OPEN_STRINGS[s];
-        if (fret >= 0 && fret <= GUITAR_MAX_FRET) candidates.push(s);
+      for (let s = 0; s < NS; s++) {
+        const fret = item.midi - OPEN[s];
+        if (fret >= 0 && fret <= MAXF) candidates.push(s);
       }
       if (!candidates.length) continue; // 超出吉他把位範圍(太低或太高),不套用延音判斷
       // 優先挑「目前沒有音在響」的候選弦,其中品格最低的那條(開放把位,最自然的指法);
       // 如果每條候選弦都還在響(和絃音多、把位擠),同樣選品格最低的,代表原本佔用那條弦的音符在這一刻被止音
       const lowestFret = list => list.reduce((best, s) =>
-        (item.midi - GUITAR_OPEN_STRINGS[s]) < (item.midi - GUITAR_OPEN_STRINGS[best]) ? s : best
+        (item.midi - OPEN[s]) < (item.midi - OPEN[best]) ? s : best
       );
       const free = candidates.filter(s => !stringOccupant[s]);
       const chosen = lowestFret(free.length ? free : candidates);
       const prev = stringOccupant[chosen];
-      if (prev) prev.n.guitarRingEndWhole = item.tWhole; // 同一條弦被新音佔用,前一個音就在這一刻被止音
-      stringOccupant[chosen] = item;
-      item.n.gstr = chosen; // 民謠吉他取樣依弦/把位挑錄音與音色(gtrPlayNote)
+      if (prev) prev.n[kEnd] = item.tWhole; // 同一條弦被新音佔用,前一個音就在這一刻被止音
+      // 曼陀林:按弦的音不延音(手指一離開就停),只有空弦在響;新的音不管在哪條弦,按弦的音照譜上時值
+      stringOccupant[chosen] = mando && item.midi !== OPEN[chosen] ? null : item;
+      item.n[kStr] = chosen; // 民謠吉他取樣依弦/把位挑錄音與音色(gtrPlayNote)
+      if (mando) item.n.mfret = item.midi - OPEN[chosen];
     }
     // 小節結束時,還在響(沒被同弦後續音符止音)的音符,可以延音到小節結尾
-    for (let s = 0; s < 6; s++) {
+    for (let s = 0; s < NS; s++) {
       const occ = stringOccupant[s];
-      if (occ && occ.n.guitarRingEndWhole == null) occ.n.guitarRingEndWhole = mEnd;
+      if (occ && occ.n[kEnd] == null) occ.n[kEnd] = mEnd;
     }
   }
 }
@@ -9120,7 +9149,7 @@ function startNoteScheduler(fromSec, toSec, base, calib, opts){
   pianoVerbSyncStyle();
   const live = !(typeof OfflineAudioContext !== "undefined" && audioCtx instanceof OfflineAudioContext);
   const offEnd = live ? 0 : audioCtx.length / audioCtx.sampleRate + 1;
-  const isGuitar = currentInstrument() === "guitar" || currentInstrument() === "guitarnylon";
+  const isGuitar = isPluckInst(currentInstrument());
   const order = events.map((ev, i) => [posToSec(ev.tWhole, calib), i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   // limit:離線時只排到這個時間(分段排、中間讓畫面更新進度,見 scheduleOfflineInSlices);預設一次排完
   const st = { k: 0, timer: null, errCount: 0, lastErr: null, limit: (opts && opts.defer) ? 0 : Infinity };
@@ -9218,13 +9247,16 @@ function scheduleEventNotes(ev, t, base, calib, isGuitar, live, st){
   const chordAnchors = {};
   const harmonyEndSec = ev.harmonyEndWhole != null ? base + posToSec(ev.harmonyEndWhole, calib) + (ev.pedalChange && !isGuitar ? PEDAL_CHANGE.lag : 0) : null;
   const tech = (isGuitar && ev.guitarTech) ? Object.assign({}, ev.guitarTech, { vibrato: ev.vibrato }) : (isGuitar && ev.vibrato ? { vibrato: true } : null);
+  const mando = isGuitar && currentInstrument() === "mandolin";
   for (const n of ev.notes) {
     try {
       const rollT = computeArpNoteOffsetSec(ev, n, t, calib);
       const holdW = isGuitar ? n.durWhole : noteHoldWhole(n);   // 鋼琴左手手指延音(computeLeftHandHolds)
-      const durSec = calib ? Math.max(calibToSec(ev.tWhole + holdW) - t, 0.05) : spanSec(ev.tWhole, holdW);
+      // 曼陀林:音長照彈性速度後的時間(posToSec);spanSec 只算速度表,彈性速度放慢的地方音會比下一個音早停、中間空一段
+      const durSec = calib ? Math.max(calibToSec(ev.tWhole + holdW) - t, 0.05) : mando ? Math.max(0.05, posToSec(ev.tWhole + holdW, calib) - posToSec(ev.tWhole, calib)) : spanSec(ev.tWhole, holdW);
       // 吉他:同弦延音範圍(guitarRingEndWhole)取代一般和聲延長判斷,才符合「其他音符要在別條弦上才能延音」的物理限制
-      const noteHarmonyEndSec = (isGuitar && n.guitarRingEndWhole != null) ? base + posToSec(n.guitarRingEndWhole, calib) : harmonyEndSec;
+      const noteHarmonyEndSec = mando ? (n.mandoRingEndWhole != null ? base + posToSec(n.mandoRingEndWhole, calib) : null)   // 曼陀林:只有空弦延音,不用鋼琴的和聲延長
+        : (isGuitar && n.guitarRingEndWhole != null) ? base + posToSec(n.guitarRingEndWhole, calib) : harmonyEndSec;
       const noteTech = (isGuitar && n.glissTargetFreq != null) ? Object.assign({}, tech, { glissTargetFreq: n.glissTargetFreq }) : tech;
       // 人性化的時間偏移可能是負的(提早一點點):第一拍剛好在 currentTime 時會變成過去的時間而整個被丟掉,所以不早於現在
       if (n.drum) { const h = humanizeDrumHit(ev, n), w = Math.max(now, base + t + rollT + h.dt); scheduleDrum(n.key, w, h, n.choke ? drumChokeAt(w, durSec) : null); }
@@ -9254,12 +9286,14 @@ function startAudioFrom(fromSec){
   const calib = useCalib();
   computeDrumPerformance(); // 依目前的速度重算(速度會影響「越快越輕」)
   if (!pianoDynSkipSync) pianoDynSync();   // 鋼琴力度也依目前的速度(播放中拖速度時改由 pianoDynSyncLater 稍後算)
-  pianoResetVoices(); gtrRR = {}; pianoPedalQueue = [];
+  pianoResetVoices(); gtrRR = {}; pianoPedalQueue = []; userPluckReset();
   if (currentInstrument() === "piano") pianoSchedulePedalNoise(fromSec, Infinity, sec => startCtxTime + sec);
   startNoteScheduler(fromSec, Infinity, startCtxTime, calib);
 }
 
 function currentInstrument(){ return $("instrument").value; }
+/* 撥弦樂器(吉他兩把 + 自己的撥弦音源):演奏照吉他的規則(computeGuitarDynamics 的力度/刷弦、同弦止音),不用鋼琴的踏板與兩手規則 */
+function isPluckInst(inst){ return inst === "guitar" || inst === "guitarnylon" || inst === "mandolin"; }
 /* 自己的鋼琴音源(USER_PIANO)的設定列 */
 function userPianoReload(){
   pianoLoading = null; pianoLoadingFor = null;
@@ -9481,6 +9515,7 @@ function exportSamplesReady(){
   if (inst === "drum" || events.some(ev => ev.notes.some(n => n.drum))) ps.push(kitLoading);
   if (inst === "piano") ps.push(pianoFallback ? instrumentLoading.piano : pianoLoading);
   else if (GTR_INSTS[inst]) ps.push(isGuitarSampled(inst) ? GTR_INSTS[inst].loading : instrumentLoading[inst]);
+  else if (inst === "mandolin") ps.push(userPluckLoading);
   return ps.every(p => !p || (trackLoad(p), p.__done));
 }
 function refreshExportReady(){
@@ -9542,6 +9577,7 @@ const instrumentLoading = {};   // instKey -> Promise
 
 const INSTRUMENT_I18N_KEY = { piano: "instPiano", guitar: "instGuitar", guitarnylon: "instGuitarNylon", drum: "instDrum" };
 function loadInstrumentSamples(instKey){
+  if (instKey === "mandolin") return userPluckLoad();   // 自己的撥弦音源(?pro);沒選資料夾時退回合成撥弦音
   if (instKey === "piano" && !pianoFallback) return loadPianoSamples();   // 16 層力度的鋼琴;讀不到才退回下面的 Tone.js 版本
   if (isGuitarSampled(instKey)) return loadGuitarSamples(instKey);   // 鋼弦 FSS / 尼龍弦;讀不到才退回下面的 Tone.js 版本
   const cfg = REAL_INSTRUMENTS[instKey];
@@ -12609,6 +12645,10 @@ function sfzParse(text, sfzDir){
       dynamic: num(first("ampeg_dynamic"), 0) > 0,
       cutoff: num(first("cutoff"), 0), filVel: num(first("fil_veltrack"), 0), reso: num(first("resonance"), 0),
       pitchTrack: num(first("pitch_keytrack"), 100) / 100,
+      // 換音鍵(keyswitch):撥弦音源常把撥奏/輪指放在同一個 .sfz、用 sw_last 切換(USER_PLUCK 用;鋼琴的 U.ks 沒設定 → 不過濾)
+      swLast: nn("sw_last"), swLabel: r.sw_label !== undefined ? String(r.sw_label).trim() : null, swDefault: nn("sw_default"),
+      // 循環(ConvertWithMoss 會把 Kontakt 的 loop 轉成 loop_mode/loop_start/loop_end,輪指錄音常用):loop_continuous / loop_sustain
+      loopMode: String(first("loop_mode") || first("loopmode") || "").toLowerCase(), loopStart: num(first("loop_start") ?? first("loopstart"), -1), loopEnd: num(first("loop_end") ?? first("loopend"), -1),
     });
   }
   res.curves = {};
@@ -12693,7 +12733,7 @@ function sfzVelGain(t, vel){ const v = Math.max(1, Math.min(127, vel)) / 127; re
 function userPianoMatch(m, vel, pedalDown, trig, pick, U = userPiano){
   const cc = pedalDown ? 127 : 0, v = Math.max(1, Math.min(127, Math.round(vel)));
   const ccOk = r => { for (const n in r.cc) { const x = U.ccDefault[n] || 0; if (x < r.cc[n][0] || x > r.cc[n][1]) return false; } return true; };   // 其他 CC(柔音踏板 cc67 等)照 set_ccN,沒寫就是 0
-  let out = (U.byKey[m] || []).filter(r => r.trig === trig && v >= r.lovel && v <= r.hivel && cc >= r.locc64 && cc <= r.hicc64 && ccOk(r));
+  let out = (U.byKey[m] || []).filter(r => r.trig === trig && v >= r.lovel && v <= r.hivel && cc >= r.locc64 && cc <= r.hicc64 && ccOk(r) && (U.ks == null || r.swLast == null || r.swLast === U.ks));
   if (pick) {
     // pick 可以是亂數函式(真的要彈:輪替往前一格),或 {n, rnd}(換層漸層的另一層:用同一個輪替位置,不再往前)
     const sel = typeof pick === "function" ? { n: (U.seq[m + trig] = (U.seq[m + trig] || 0) + 1), rnd: pick() } : pick;
@@ -13192,16 +13232,11 @@ function userPianoNeeds(U = userPiano){
   if (pianoRanges().length) for (const d of [true, false]) for (const r of userPianoPedalRegions(d, U)) add(r, 0);
   return need;
 }
-/* alive():這次讀取還算數(換曲、換音源就停);U:要讀進哪一份音源(換 .sfz 時先在背景讀好新的,舊的照樣能播) */
-async function userPianoLoadNeeded(alive, quiet, U = userPiano){
-  let need = userPianoNeeds(U);
-  // 解碼好的取樣同一個資料夾共用(U.buf):換 .sfz 再換回來不用重讀;超過預算才丟掉這首用不到的
-  { let tot = 0; for (const b of U.buf.values()) tot += b.length * b.numberOfChannels * 4;
-    if (tot > userPianoBudget()) for (const k of [...U.buf.keys()]) if (!need.has(k)) { const b = U.buf.get(k); tot -= b.length * b.numberOfChannels * 4; U.buf.delete(k); if (tot <= userPianoBudget() * 0.8) break; } }
-  // 解碼後的大小(float32、播放取樣率):WAV 讀檔頭(位元數、聲道、取樣率),其他格式粗估壓縮率 3 倍
+/* 解碼後的大小(float32、播放取樣率):WAV 讀檔頭(位元數、聲道、取樣率),FLAC 讀 STREAMINFO,其他格式粗估壓縮率 3 倍(鋼琴與撥弦音源共用) */
+async function userFileInfo(U, paths){
   if (!U.info) U.info = new Map();
   const sr = audioCtx.sampleRate;
-  await runLimited([...need.keys()].filter(p => U.files.has(p) && !U.info.has(p)).map(p => async () => {
+  await runLimited(paths.filter(p => U.files.has(p) && !U.info.has(p)).map(p => async () => {
     const f = U.files.get(p); let inf = { bytesPerSec: 0, full: 0 };
     try {
       if (/\.wav$/i.test(f.name) && f.slice) {
@@ -13224,6 +13259,14 @@ async function userPianoLoadNeeded(alive, quiet, U = userPiano){
     if (!inf.full) inf = { bytesPerSec: sr * 2 * 4, full: f.size * 3 / (sr * 2 * 4) };
     U.info.set(p, inf);
   }), 16);
+}
+/* alive():這次讀取還算數(換曲、換音源就停);U:要讀進哪一份音源(換 .sfz 時先在背景讀好新的,舊的照樣能播) */
+async function userPianoLoadNeeded(alive, quiet, U = userPiano){
+  let need = userPianoNeeds(U);
+  // 解碼好的取樣同一個資料夾共用(U.buf):換 .sfz 再換回來不用重讀;超過預算才丟掉這首用不到的
+  { let tot = 0; for (const b of U.buf.values()) tot += b.length * b.numberOfChannels * 4;
+    if (tot > userPianoBudget()) for (const k of [...U.buf.keys()]) if (!need.has(k)) { const b = U.buf.get(k); tot -= b.length * b.numberOfChannels * 4; U.buf.delete(k); if (tot <= userPianoBudget() * 0.8) break; } }
+  await userFileInfo(U, [...need.keys()]);
   // 超過預算時先放棄「相鄰力度層」(只少了換層漸層,沒載到的那一下照單層播),盡量保留每個錄音完整的尾巴
   // (使用者 2026-11 用 S6:「共鳴不夠厚實,感覺浮在上面」——以前直接把所有錄音截短/等比例縮,踩踏板錄音的共鳴尾巴被剪掉)
   { const size = keys => keys.reduce((a, p) => { const inf = U.info.get(p); return a + (U.files.has(p) && inf ? inf.full * inf.bytesPerSec : 0); }, 0);
@@ -13606,6 +13649,345 @@ function gtrConnect(node, sendAmt, inst, pan){
   }
   out.connect(getGuitarBus(inst));
   if (sendAmt) { const s = audioCtx.createGain(); s.gain.value = sendAmt; node.connect(s); s.connect(getGuitarVerb()); }
+}
+
+/* ── 自己的撥弦音源(USER_PLUCK,?pro,使用者 2026-12:「確定可以做得好我才買音色」——先做好曼陀林這類撥弦樂器的播放路線)──
+   跟「自己的鋼琴音源」一樣選電腦裡的 SFZ 資料夾(Kontakt 完整版音色可以先用 ConvertWithMoss 轉成 SFZ),檔案不上傳。
+   演奏照吉他的規則(computeGuitarDynamics:力度、拍子輕重、刷弦/手指同時撥;同一組弦再撥就止住),不用鋼琴的踏板、兩手、制音器。
+   ① 撥奏 / 輪指可以是兩個 .sfz,或同一個 .sfz 用換音鍵(sw_last)切換;選單列出每個 .sfz 與每個換音鍵
+   ② 輪指:譜上的輪指記號(符桿斜線)一律用;沒寫但音很長(≥ autoTremSec 秒、不是斷音)時也用(曼陀林彈長音的慣例,可關);
+      輪指錄音不夠長時有循環點照循環點播,沒有就接下一段(交叉淡化)
+   ③ 放開:照譜上時值(斷奏縮短)+ 空弦延音到同一組弦再撥或小節結束;放開的時間照 .sfz 的 ampeg_release,
+      轉檔後常常沒有(0.001 秒會喀一聲),太短時用 relDefault(手指壓住弦的速度)
+   ④ 同一個音再撥:前一個在新的那一下收掉(同一條弦);力度照 .sfz(amp_veltrack / amp_velcurve);輪替錄音、上下撥照 seq_length/seq_position
+   ⑤ 樂器音域外的音:移八度到有錄音的音域(octave),關掉則不播
+   ⑥ 音量:中音(A4 附近)力度 100 撥一下前 1 秒的 RMS 對齊 refRms;輪指錄音照 tremMul 對齊撥奏
+   ⑦ 聲音 → masterGain(跟吉他一樣走鋼琴/吉他的母帶)+ 殘響回送(吉他那一組,空間感滑桿) */
+const USER_PLUCK = Object.assign({ refRms: 0.09, tremMul: 0.8, relDefault: 0.12, autoTrem: true, autoTremSec: 1.2, octave: true,
+  maxSrc: 96, cullDb: 90, vary: { cents: 1.5, db: 0.4 }, tremXf: 0.12, conc: 6 }, window.USER_PLUCK_OVERRIDE || {});
+let userPluck = null, userPluckLoading = null, userPluckVoices = [], userPluckBusNode = null, userPluckBusCtx = null, userPluckSend = null;
+function userPluckReset(){ userPluckVoices = []; if (userPluck) for (const U of [userPluck.main, userPluck.trem]) if (U) U.seq = {}; }
+function userPluckTremOk(){ return !!(userPluck && userPluck.ready && userPluck.trem); }
+function userPluckAutoOn(){ try { return localStorage.getItem("ss_userPluckAuto") !== "0"; } catch (e) { return true; } }
+function userPluckSpace(){ try { const v = parseFloat(localStorage.getItem("ss_userPluckSpace")); return isFinite(v) ? Math.max(0, Math.min(100, v)) : 30; } catch (e) { return 30; } }
+/* 長音自動輪指:很長、不是斷音、不是裝飾音(gn 是真的音符) */
+function userPluckAutoTrem(dur, artic, gn){
+  if (!USER_PLUCK.autoTrem || !userPluckAutoOn() || !gn || gn.freq == null || dur < USER_PLUCK.autoTremSec) return false;
+  return !(artic && (artic.staccato || artic.staccatissimo || artic.spiccato));
+}
+/* 這個音在音源裡用哪個鍵彈:有錄音就是自己;沒有時移八度(往上優先) */
+function pluckKeyFor(U, m){
+  const has = k => (U.byKey[k] || []).some(r => r.trig === "attack" && (U.ks == null || r.swLast == null || r.swLast === U.ks));
+  if (has(m)) return m;
+  if (!USER_PLUCK.octave) return null;
+  for (const d of [12, -12, 24, -24, 36]) if (has(m + d)) return m + d;
+  return null;
+}
+function getUserPluckBus(){
+  if (userPluckBusNode && userPluckBusCtx === audioCtx) { userPluckSend.gain.value = GTR_VERB_SEND * userPluckSpace() / 30; return userPluckBusNode; }
+  const g = audioCtx.createGain(); let o = g;
+  const cp = userPluck && userPluck.main && userPluck.main.commonPan;
+  if (cp) { const p = audioCtx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, cp)); g.connect(p); o = p; }
+  o.connect(masterGain);
+  userPluckSend = audioCtx.createGain(); userPluckSend.gain.value = GTR_VERB_SEND * userPluckSpace() / 30;
+  g.connect(userPluckSend); userPluckSend.connect(getGuitarVerb());
+  userPluckBusNode = g; userPluckBusCtx = audioCtx;
+  return g;
+}
+/* 播一組區域(同 userPianoPlayRegions,但讀這個音源自己的 buf);回傳 { srcs, bufEnd } */
+function pluckPlayRegions(U, regs, when, vel, gainMul, tm, dest, vr, opt = {}){
+  const srcs = []; let bufEnd = when;
+  for (const r of regs) {
+    const b = U.buf.get(r.path); if (!b) continue;
+    const rate = Math.pow(2, ((tm - r.center) * r.pitchTrack + r.transpose + (r.tune + (vr ? vr.cents : 0)) / 100) / 12);
+    const src = audioCtx.createBufferSource(); src.buffer = b; src.playbackRate.value = rate;
+    const amp = gainMul * r.amp * sfzVelAmp(r, vel) * (vr ? Math.pow(10, vr.db / 20) : 1);
+    const g = audioCtx.createGain();
+    const fi = opt.fadeIn || 0;
+    if (fi > 0) { g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(amp, when + fi); }
+    else if (r.attack > 0.002) { g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(amp, when + r.attack); }
+    else g.gain.setValueAtTime(amp, when);
+    let node = src;
+    if (r.cutoff > 0) {
+      const f = audioCtx.createBiquadFilter(); f.type = "lowpass";
+      f.frequency.value = Math.min(20000, r.cutoff * Math.pow(2, r.filVel * vel / 127 / 1200)); f.Q.value = -3.0103 + r.reso;
+      node.connect(f); node = f;
+    }
+    if (r.pan && r.pan !== U.commonPan) { const p = audioCtx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, r.pan)); node.connect(p); node = p; }
+    node.connect(g); g.connect(dest);
+    const off = Math.min(b.duration, (opt.offset != null ? opt.offset : r.offset / b.sampleRate));
+    const loop = opt.loop && /loop_continuous|loop_sustain/.test(r.loopMode) && r.loopEnd > r.loopStart && r.loopStart >= 0;
+    if (loop) { src.loop = true; src.loopStart = r.loopStart / b.sampleRate; src.loopEnd = Math.min(b.duration, (r.loopEnd + 1) / b.sampleRate); }
+    src.start(when, off); scheduled.push(src); srcs.push(src);
+    let cut = loop ? Infinity : when + (b.duration - off) / rate;
+    // 聽不到的尾巴不播(同 USER_PIANO.cullDb)
+    if (!loop && b.__env && USER_PLUCK.cullDb > 0) {
+      const thr = Math.pow(10, -USER_PLUCK.cullDb / 20) / Math.max(1e-12, amp), env = b.__env, blk = b.__blk;
+      let i = env.length - 1; while (i >= 0 && env[i] < thr) i--;
+      cut = Math.min(cut, when + Math.max(0.05, (i + 1) * blk / b.sampleRate - off) / rate);
+    }
+    src.__cut = cut;
+    bufEnd = Math.max(bufEnd, cut);
+  }
+  return { srcs, bufEnd };
+}
+/* 輪指錄音「還在持續」到哪裡(播放時間,從 offset 起算):錄音結尾常是演奏者停下來、自然衰減的那段,接下一段要在那之前。
+   取 0.3 秒之後的中位音量,最後一次 ≥ 中位 −6dB 的位置 */
+function pluckSustainEnd(b, off, rate){
+  const env = b.__env, blk = b.__blk; if (!env) return (b.duration - off) / rate;
+  const i0 = Math.ceil((off + 0.3) * b.sampleRate / blk); if (i0 >= env.length - 2) return (b.duration - off) / rate;
+  const mid = Array.from(env.subarray(i0)).sort((a, c) => a - c)[(env.length - i0) >> 1], thr = mid * 0.5;
+  let i = env.length - 1; while (i > i0 && env[i] < thr) i--;
+  return Math.max(0.3, (i * blk / b.sampleRate - off) / rate);
+}
+function playPluckNote(freq, when, dur, ringEndSec, artic, tech, vel, gn, trem){
+  const P = userPluck; if (!P || !P.ready) return false;
+  const U = trem ? P.trem : P.main; if (!U) return false;
+  const tm0 = freqToMidi(freq), m0 = Math.round(tm0), k = pluckKeyFor(U, m0);
+  if (k == null) return false;
+  const tm = tm0 + (k - m0);
+  const v = Math.max(1, Math.min(127, Math.round(vel == null ? 75 : vel)));
+  // 亂數照(音高, 時間)固定:同樣的播放每次一樣
+  let rs = seededRand01(when * 13.37 + tm * 0.731 + (trem ? 0.5 : 0));
+  const rnd = () => (rs = seededRand01(rs * 977.3 + 0.137));
+  const regs = userPianoMatch(k, v, false, "attack", rnd, U).filter(r => U.buf.has(r.path));
+  if (!regs.length) return false;
+  // 放開的時間:照譜上時值(斷奏縮短),空弦延音(ringEndSec)到同一組弦再撥或小節結束;輪指照時值
+  let hold = Math.max(dur, 0.05);
+  if (artic) {
+    if (artic.staccatissimo) hold = dur * 0.25;
+    else if (artic.spiccato) hold = dur * 0.3;
+    else if (artic.staccato) hold = dur * 0.5;
+    else if (artic.detachedLegato) hold = dur * 0.75;
+    if (artic.tenuto) hold = Math.max(hold, dur * 0.98);
+    if (artic.fermata) hold *= fermataHoldMul(artic);
+  }
+  const short = artic && (artic.staccatissimo || artic.spiccato || artic.staccato || artic.detachedLegato);
+  let releaseAt = when + Math.max(0.04, hold);
+  if (!trem && ringEndSec != null && !short) releaseAt = Math.max(releaseAt, ringEndSec);
+  // 同一個音(同一條弦)再撥:前一個收掉
+  for (const o of userPluckVoices) if (o.k === tm0.toFixed(2) && o.end > when && !o.killed) { o.killed = true; o.out.gain.cancelScheduledValues(when); o.out.gain.setTargetAtTime(0, when, 0.012); for (const s of o.srcs) try { s.stop(when + 0.1); } catch (e) {} o.end = when + 0.1; }
+  userPluckVoices = userPluckVoices.filter(o => o.end > when);
+  const out = audioCtx.createGain(); out.connect(getUserPluckBus());
+  const r0 = regs[0], g = out.gain;
+  g.setValueAtTime(1, when);
+  if (r0.decay > 0 && r0.sustain < 1) { const t0 = when + r0.attack + r0.hold; g.setValueAtTime(1, t0); g.setTargetAtTime(r0.sustain, t0, r0.decay / 5); }
+  // .sfz 沒有輪替錄音時每一下加一點音高/音量變化(同 USER_PIANO.vary)
+  const V = USER_PLUCK.vary, hasRR = regs.some(r => r.seqLen > 1 || r.lorand > 0 || r.hirand < 1);
+  const nrm = () => { const a = Math.max(1e-9, rnd()), b = rnd(); return Math.sqrt(-2 * Math.log(a)) * Math.cos(2 * Math.PI * b); };
+  const vr = V && !hasRR ? { cents: Math.max(-3, Math.min(3, V.cents * nrm())), db: V.db * nrm() } : null;
+  const gain = U.gain * (trem ? (P.tremGain || 1) : 1);
+  const sg0 = audioCtx.createGain(); sg0.connect(out);
+  let { srcs, bufEnd } = pluckPlayRegions(U, regs, when, v, gain, tm, sg0, vr, { loop: trem });
+  // 輪指錄音不夠長、又沒有循環點:從錄音前段之後接下一段(交叉淡化 tremXf 秒),一直接到放開
+  if (trem) {
+    const XF = USER_PLUCK.tremXf;
+    const susEnd = (st, off) => { let e = Infinity; for (const r of regs) { const b = U.buf.get(r.path); if (!b || (/loop_continuous|loop_sustain/.test(r.loopMode) && r.loopEnd > r.loopStart)) continue;
+      const rate = Math.pow(2, ((tm - r.center) * r.pitchTrack + r.transpose + r.tune / 100) / 12); e = Math.min(e, st + pluckSustainEnd(b, off != null ? off : r.offset / b.sampleRate, rate)); } return e; };
+    let cur = { sg: sg0, end: Math.min(bufEnd, susEnd(when)), len: Math.min(bufEnd, susEnd(when)) - when }, guard = 0;
+    while (cur.end < releaseAt + 0.05 && cur.len >= 0.6 && guard++ < 40) {
+      const st = cur.end - XF - 0.05;
+      cur.sg.gain.setValueAtTime(1, st); cur.sg.gain.linearRampToValueAtTime(0, st + XF);
+      const sg = audioCtx.createGain(); sg.connect(out);
+      const off = Math.min(0.35, cur.len * 0.3);
+      const o2 = pluckPlayRegions(U, regs, st, v, gain, tm, sg, vr, { offset: off, fadeIn: XF });
+      srcs.push(...o2.srcs);
+      const e2 = Math.min(o2.bufEnd, susEnd(st, off)); bufEnd = o2.bufEnd;
+      cur = { sg, end: e2, len: e2 - st };
+    }
+    // 最後一段:放開之後照錄音自己的尾巴
+  }
+  const relT = Math.max(0.01, r0.release >= 0.03 ? r0.release : USER_PLUCK.relDefault);
+  let end = bufEnd;
+  if (!r0.oneShot && releaseAt < bufEnd) { g.setTargetAtTime(0, releaseAt, relT / 5); end = Math.min(bufEnd, releaseAt + relT * 1.4); }
+  for (const s of srcs) try { s.stop(Math.min(end + 0.05, s.__cut + 0.02)); } catch (e) {}
+  // 放鍵錄音(trigger=release):放開那一刻,rt_decay 照按住的時間衰減
+  const rr = userPianoMatch(k, v, false, "release", rnd, U).filter(r => U.buf.has(r.path));
+  if (rr.length && releaseAt < bufEnd) {
+    const held = releaseAt - when, rg = audioCtx.createGain(); rg.connect(getUserPluckBus());
+    for (const r of rr) if (r.rtDecay * held < 60) { const o = pluckPlayRegions(U, [r], releaseAt, v, gain * Math.pow(10, -r.rtDecay * held / 20), tm, rg); srcs.push(...o.srcs); }
+  }
+  if (window.__pluckDbg) console.log("pluck", JSON.stringify({ t: +when.toFixed(3), m: m0, k, v, trem, dur: +dur.toFixed(3), rel: +(releaseAt - when).toFixed(3), end: +(end - when).toFixed(3), n: srcs.length }));
+  const voice = { k: tm0.toFixed(2), out, srcs, end, n: srcs.length };
+  userPluckVoices.push(voice);
+  // 同時發聲數:照 .sfz 的 polyphony(沒寫用 maxSrc),超過收最舊的
+  { const lim = U.poly || USER_PLUCK.maxSrc; let tot = 0; for (const o of userPluckVoices) tot += o.n;
+    while (tot > lim && userPluckVoices.length > 1) { const o = userPluckVoices.shift(); tot -= o.n; if (o.end > when) { o.out.gain.cancelScheduledValues(when); o.out.gain.setTargetAtTime(0, when, 0.015); for (const s of o.srcs) try { s.stop(when + 0.12); } catch (e) {} } } }
+  return true;
+}
+/* 這首要載入的錄音(照每個音的音高、力度 ±4;要不要用輪指照 scheduleNote 同一套判斷);sec = 大概會響多久(記憶體不夠時截短用) */
+function userPluckNeeds(P){
+  const calib = useCalib(), need = new Map();
+  need.rr = new Map();   // path → 這個錄音的輪替位置(記憶體不夠時先少載輪替)
+  const add = (r, sec) => { need.set(r.path, Math.max(need.get(r.path) || 0, sec)); need.rr.set(r.path, Math.min(need.rr.get(r.path) || 99, r.seqPos)); };
+  for (const ev of events) {
+    const t = posToSec(ev.tWhole, calib);
+    for (const n of ev.notes) {
+      if (n.drum || !n.freq) continue;
+      const durSec = spanSec(ev.tWhole, n.durWhole), art = n.artic !== undefined ? n.artic : ev.artic;
+      const ring = n.mandoRingEndWhole != null ? Math.max(0, posToSec(n.mandoRingEndWhole, calib) - t) : 0;
+      const trem = !!P.trem && (!!(ev.guitarTech && ev.guitarTech.tremolo) || userPluckAutoTrem(durSec, art, n));
+      const U = trem ? P.trem : P.main;
+      const dms = [0]; if (n.graces) for (const g of n.graces) for (const x of g) dms.push(x.dm); if (n.orn) dms.push(n.orn.up, n.orn.down);
+      for (const dm of dms) {
+        const k = pluckKeyFor(U, Math.round(freqToMidi(n.freq) + dm)); if (k == null) continue;
+        const v0 = n.gvel || 75, sec = (trem ? durSec : Math.max(durSec, ring)) + 2;
+        for (const v of [v0, v0 - 4, v0 + 4, v0 * ORNAMENT.vel]) {
+          for (const r of userPianoMatch(k, v, false, "attack", null, U)) add(r, dm ? 2 : sec);
+          for (const r of userPianoMatch(k, v, false, "release", null, U)) add(r, 0);
+        }
+        // 譜上輪指在沒有輪指錄音時拆成快速重撥,用撥奏
+        if (trem && U !== P.main) for (const r of userPianoMatch(pluckKeyFor(P.main, Math.round(freqToMidi(n.freq))) ?? -1, v0, false, "attack", null, P.main)) add(r, 1);
+      }
+    }
+  }
+  return need;
+}
+function userPluckLoad(){
+  ensureAudio();
+  const P = userPluck;
+  if (!P || typeof events === "undefined" || !events.length) return (userPluckLoading = Promise.resolve());
+  const id = (P.loadId = (P.loadId || 0) + 1), alive = () => userPluck === P && P.loadId === id;
+  userPluckLoading = (async () => {
+    const U = P.main;   // buf / files / info 撥奏與輪指共用(同一個資料夾)
+    let need = userPluckNeeds(P);
+    await userFileInfo(U, [...need.keys()]);
+    if (!alive()) return;
+    const size = m => { let a = 0; for (const p of m.keys()) { const inf = U.info.get(p); if (inf && U.files.has(p)) a += inf.full * inf.bytesPerSec; } return a; };
+    const BUD = userPianoBudget();
+    let total = size(need), keepRR = 99;
+    // 放不下:先少載輪替錄音(每個音至少留第 1 個),還是放不下再截短
+    if (total > BUD) {
+      const maxRR = Math.max(...need.rr.values());
+      for (keepRR = maxRR - 1; keepRR >= 1 && total > BUD; keepRR--) { const m2 = new Map([...need].filter(([p]) => need.rr.get(p) <= keepRR)); total = size(m2); if (total <= BUD || keepRR === 1) { need = m2; break; } }
+      console.warn("撥弦音源:記憶體不夠,輪替錄音只載前 " + Math.max(1, keepRR) + " 個");
+    }
+    P.keepRR = keepRR < 99 ? Math.max(1, keepRR) : 0;
+    const trim = total > BUD, shrink = trim ? BUD / total : 1;
+    P.trimmed = trim;
+    const jobs = [...need].filter(([p]) => U.files.has(p) && (!U.buf.has(p) || (U.buf.get(p).__trimmed && !trim)));
+    let done = 0;
+    setStatus(T("statusLoadingInstrument", { inst: T("instMandolin") }));
+    await runLimited(jobs.map(([p, sec]) => async () => {
+      if (!alive()) return;
+      try {
+        let b = await audioCtx.decodeAudioData(await U.files.get(p).arrayBuffer());
+        userBufEnv(b);
+        if (trim) {
+          const n = Math.min(b.length, Math.round(Math.max(2, sec * 1.5 * shrink) * b.sampleRate));
+          if (n < b.length) { const o = audioCtx.createBuffer(b.numberOfChannels, n, b.sampleRate); o.__trimmed = true; o.__blk = b.__blk; o.__env = b.__env.slice(0, Math.ceil(n / b.__blk)); const fade = Math.min(n >> 2, Math.round(0.3 * b.sampleRate)); for (let c = 0; c < o.numberOfChannels; c++) { const d = o.getChannelData(c); d.set(b.getChannelData(c).subarray(0, n)); for (let i = 0; i < fade; i++) d[n - fade + i] *= Math.pow(Math.cos(i / fade * Math.PI / 2), 2); } b = o; }
+        }
+        if (alive()) U.buf.set(p, b);
+      } catch (e) { console.warn("撥弦音源:解碼失敗", p, e); }
+      done++; if (alive() && done % 6 === 0) setStatus(T("statusLoadingInstrument", { inst: T("instMandolin") }) + " " + Math.round(done / jobs.length * 100) + "%");
+      await new Promise(r => setTimeout(r, 0));
+    }), USER_PLUCK.conc);
+    if (!alive()) return;
+    // 輪替只載前幾個時,超出的輪替位置照前面的錄音播(userPianoMatch 照 seq 選;沒載到的就退回同一個鍵的第一個)
+    // 音量:A4 附近、力度 100,前 1 秒的 RMS
+    const rms = async (UU, sec0, sec1) => {
+      const k = pluckKeyFor(UU, 69); if (k == null) return 0;
+      const regs = userPianoMatch(k, 100, false, "attack", null, UU).filter(r => UU.files.has(r.path));
+      const one = regs.filter(r => r.seqPos === 1 && r.lorand <= 0);
+      let sum = 0;
+      for (const r of (one.length ? one : regs.slice(0, 1))) {
+        let b = UU.buf.get(r.path);
+        if (!b) { try { b = await audioCtx.decodeAudioData(await UU.files.get(r.path).arrayBuffer()); } catch (e) { continue; } }
+        const a = Math.round(sec0 * b.sampleRate), z = Math.min(b.length, Math.round(sec1 * b.sampleRate)); let e2 = 0;
+        for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let i = a; i < z; i++) e2 += d[i] * d[i]; }
+        sum += e2 / Math.max(1, z - a) / b.numberOfChannels * Math.pow(r.amp * sfzVelAmp(r, 100), 2);
+      }
+      return Math.sqrt(sum);
+    };
+    if (!U.gain || U.gainPending) { const x = await rms(U, 0, 1); U.gain = x > 0 ? USER_PLUCK.refRms / x : 1; U.gainPending = false; }
+    if (P.trem && (!P.trem.gain || P.trem.gainPending)) { const x = await rms(P.trem, 0, 1); P.trem.gain = x > 0 ? USER_PLUCK.refRms * USER_PLUCK.tremMul / x : 1; P.trem.gainPending = false; }
+    P.ready = true;
+    console.log("撥弦音源:" + P.main.artV + (P.trem ? " + " + P.trem.artV : "") + " · " + jobs.length + " 個錄音讀好,共 " + Math.round(total / 1e6) + "MB" + (P.keepRR ? "(輪替只載 " + P.keepRR + " 個)" : "") + (trim ? "(截短)" : "") + " · 音量倍率 撥奏 " + U.gain.toFixed(3) + (P.trem ? " / 輪指 " + P.trem.gain.toFixed(3) : ""));
+    setStatus(T("statusInstrumentReady", { n: U.buf.size }));
+    userPluckUiUpdate();
+  })();
+  trackLoad(userPluckLoading);
+  return userPluckLoading;
+}
+/* 選單:每個 .sfz 一項;.sfz 裡有換音鍵(sw_last)的,每個換音鍵各一項。值 = "路徑" 或 "路徑#鍵" */
+async function userPluckArticulations(files, sfzs){
+  const list = [];
+  for (const k of sfzs) {
+    const dir = k.split("/").slice(0, -1).join("/"), name = (files.get(k).name || k.split("/").pop()).replace(/\.sfz$/i, "");
+    let regs = null;
+    try { const t = await files.get(k).text(); if (/sw_last/i.test(t)) regs = sfzParse(await sfzLoadText(files.get(k), dir, files), dir); } catch (e) {}
+    const ks = new Map(); if (regs) for (const r of regs) if (r.swLast != null && !ks.has(r.swLast)) ks.set(r.swLast, r.swLabel || ("KS " + r.swLast));
+    if (ks.size) for (const [key, label] of [...ks].sort((a, b) => a[0] - b[0])) list.push({ v: k + "#" + key, name: name + " › " + label, label });
+    else list.push({ v: k, name, label: name });
+  }
+  return list;
+}
+const PLUCK_TREM_RE = /trem/i, PLUCK_MAIN_BAD_RE = /trem|harm|flag|fx|nois|mute|slide|gliss|strum|chord|rel(ease)?\b|legato|hammer|pull|bend|ks\b/i, PLUCK_MAIN_GOOD_RE = /pick|plect|sustain|normal|main|plucked|single|down/i;
+async function userPluckFromFiles(fileList, mainV, tremV, prev){
+  const files = new Map(); for (const f of fileList) files.set(sfzNormPath(f.webkitRelativePath || f.name), f);
+  // 同一個資料夾:用 userPianoFromFiles 解析(include、#define、region 繼承都一樣),U.ks = 換音鍵
+  const base = await userPianoFromFiles(fileList, null, null);   // 只拿 sfzList(去掉被 include 的片段)
+  const arts = await userPluckArticulations(files, base.sfzList);
+  if (!arts.length) throw new Error(T("userPianoNoSfz"));
+  const score = a => (PLUCK_MAIN_GOOD_RE.test(a.label) ? 2 : 0) - (PLUCK_MAIN_BAD_RE.test(a.label) ? 3 : 0);
+  const has = v => arts.some(a => a.v === v);
+  const mainPick = mainV && has(mainV) ? mainV : [...arts].sort((a, b) => score(b) - score(a))[0].v;
+  const tremPick = tremV === "" ? "" : tremV && has(tremV) ? tremV : (arts.find(a => PLUCK_TREM_RE.test(a.label) && a.v !== mainPick) || { v: "" }).v;
+  const mk = async (v, share) => {
+    const [path, ks] = v.split("#");
+    const U = await userPianoFromFiles(fileList, path, share);
+    U.ks = ks != null ? +ks : null; U.artV = v;
+    return U;
+  };
+  const main = await mk(mainPick, prev && prev.main);
+  const trem = tremPick ? await mk(tremPick, main) : null;
+  if (trem) { trem.buf = main.buf; trem.info = main.info; }
+  return { name: main.name, arts, main, trem, fileList, ready: false };
+}
+let userPluckSwitchId = 0;
+async function userPluckUse(fileList, mainV, tremV){
+  const id = ++userPluckSwitchId;
+  $("userPluckInfo").textContent = T("userPianoLoading");
+  try {
+    const P = await userPluckFromFiles(fileList, mainV, tremV, userPluck);
+    if (id !== userPluckSwitchId) return;
+    userPluck = P; userPluckBusNode = null;
+    userPluckUiUpdate();
+    if (currentInstrument() === "mandolin") await trackLoad(userPluckLoad());
+    refreshExportReady();
+  } catch (e) { console.error(e); if (id === userPluckSwitchId) $("userPluckInfo").textContent = T("userPianoFail", { msg: e.message || e }); }
+}
+function userPluckUiUpdate(){
+  const P = userPluck, on = !!P;
+  for (const k of ["userPluckMainRow", "userPluckTremRow", "userPluckAutoRow", "userPluckSpaceRow", "userPluckOff"]) $(k).hidden = !on;
+  if (!on) { $("userPluckInfo").textContent = currentInstrument() === "mandolin" ? T("userPluckNone") : ""; return; }
+  const fill = (sel, val, none) => { sel.innerHTML = ""; if (none) { const o = document.createElement("option"); o.value = ""; o.textContent = T("userPluckTremNone"); sel.appendChild(o); }
+    for (const a of P.arts) { const o = document.createElement("option"); o.value = a.v; o.textContent = a.name; sel.appendChild(o); } sel.value = val; };
+  fill($("userPluckMain"), P.main.artV, false);
+  fill($("userPluckTrem"), P.trem ? P.trem.artV : "", true);
+  const keys = Object.keys(P.main.byKey).map(Number).filter(k => pluckKeyFor(P.main, k) === k);
+  const nm = m => ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"][((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
+  $("userPluckInfo").textContent = T("userPluckInfo", { name: P.name, lo: keys.length ? nm(Math.min(...keys)) : "-", hi: keys.length ? nm(Math.max(...keys)) : "-", trem: P.trem ? T("userPluckHasTrem") : T("userPluckNoTrem") })
+    + (P.keepRR ? T("userPluckRR", { n: P.keepRR }) : "") + (P.trimmed ? T("userPianoTrimmed") : "") + (P.ready ? "" : " " + T("userPianoLoading"));
+}
+function initUserPluckUi(){
+  if (!proMode()) return;
+  $("userPluckBox").hidden = false;
+  // 樂器選單多一個「曼陀林(自己的音源)」:只在 ?pro;上架的 App 不會出現
+  const opt = $("instrument").querySelector('option[value="mandolin"]'); if (opt) { opt.disabled = false; opt.hidden = false; }
+  if (!$("instSeg").querySelector('[data-v="mandolin"]')) { const b = document.createElement("button"); b.type = "button"; b.dataset.v = "mandolin"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", "false"); b.dataset.i18n = "instMandolin"; b.textContent = T("instMandolin"); $("instSeg").appendChild(b); }
+  $("userPluckPick").addEventListener("click", () => $("userPluckDir").click());
+  $("userPluckDir").addEventListener("change", e => { const fl = [...e.target.files]; e.target.value = ""; if (fl.length) userPluckUse(fl); });
+  $("userPluckMain").addEventListener("change", () => { if (userPluck) userPluckUse(userPluck.fileList, $("userPluckMain").value, $("userPluckTrem").value); });
+  $("userPluckTrem").addEventListener("change", () => { if (userPluck) userPluckUse(userPluck.fileList, $("userPluckMain").value, $("userPluckTrem").value); });
+  $("userPluckOff").addEventListener("click", () => { userPluckSwitchId++; userPluck = null; userPluckBusNode = null; userPluckUiUpdate(); refreshExportReady(); });
+  const au = $("userPluckAuto"); au.checked = userPluckAutoOn();
+  au.addEventListener("change", () => { try { localStorage.setItem("ss_userPluckAuto", au.checked ? "1" : "0"); } catch (e) {} if (currentInstrument() === "mandolin") trackLoad(userPluckLoad()); });
+  const sp = $("userPluckSpace"); sp.value = userPluckSpace(); $("userPluckSpaceVal").textContent = sp.value;
+  sp.addEventListener("input", () => { $("userPluckSpaceVal").textContent = sp.value; try { localStorage.setItem("ss_userPluckSpace", sp.value); } catch (e) {} if (userPluckSend) userPluckSend.gain.value = GTR_VERB_SEND * userPluckSpace() / 30; });
+  $("instrument").addEventListener("change", userPluckUiUpdate);
+  userPluckUiUpdate();
+  window.userPluckUse = userPluckUse;   // 測試用
 }
 
 /* ── 吉他的力度與撥弦時間:模擬吉他手實際彈奏 ──────────────────
@@ -14865,12 +15247,20 @@ function scheduleTremolo(freq, when, dur, marks, legato, pedal, chordAnchors, ha
     const pulseWhen = when + i * actualPulseSec;
     // 只有最後一次重彈才套用和聲/踏板延音(harmonyEndSec),前面每次都是正常撥弦的短促衰減
     const isLast = i === count - 1;
-    scheduleNote(freq, pulseWhen, actualPulseSec, legato, pedal, chordAnchors, isLast ? harmonyEndSec : null, isLast ? artic : null, null, staff, vel != null ? vel - (isLast ? 0 : 4 + (i % 2) * 3) : vel, gn);
+    // 曼陀林(沒有輪指錄音時):輪指的每一下比單撥輕(手腕快速上下撥,不是一下一下用力撥)
+    const tv = currentInstrument() === "mandolin" ? 10 : 0;
+    scheduleNote(freq, pulseWhen, actualPulseSec, legato, pedal, chordAnchors, isLast ? harmonyEndSec : null, isLast ? artic : null, null, staff, vel != null ? vel - tv - (isLast ? 0 : 4 + (i % 2) * 3) : vel, gn);
   }
 }
 function scheduleNote(freq, when, dur, legato, pedal, chordAnchors, harmonyEndSec, artic, tech, staff, vel, gn){
   const inst = currentInstrument();
-  const isGuitarInst = inst === "guitar" || inst === "guitarnylon";
+  const isGuitarInst = isPluckInst(inst);
+  // 自己的撥弦音源:譜上的輪指記號、或長音(USER_PLUCK.autoTrem)用音源的輪指錄音;沒有輪指錄音時譜上輪指照下面拆成快速重撥
+  if (inst === "mandolin") {
+    const trem = !!(tech && tech.tremolo) || userPluckAutoTrem(dur, artic, gn);
+    if (trem && userPluckTremOk() && playPluckNote(freq, when, dur, harmonyEndSec, artic, tech, vel, gn, true)) return;
+    if (!(tech && tech.tremolo)) { if (!playPluckNote(freq, when, dur, harmonyEndSec, artic, tech, vel, gn, false)) scheduleGuitar(freq, when, dur, harmonyEndSec, tech); return; }
+  }
   // 顫音(單音tremolo):把一個音符拆成好幾次快速重彈,而不是單一個音撐滿時值
   if (tech && tech.tremolo && isGuitarInst) {
     scheduleTremolo(freq, when, dur, tech.tremolo, legato, pedal, chordAnchors, harmonyEndSec, artic, staff, vel, gn);
@@ -19078,6 +19468,7 @@ window.addEventListener("orientationchange", () => {
 resizeKeyboardCanvas();
 drawKeyboardLive(0);
 initUserPianoUi();
+initUserPluckUi();
 </script>
 </body>
 </html>
