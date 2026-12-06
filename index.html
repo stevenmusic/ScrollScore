@@ -12348,7 +12348,7 @@ function userPianoBudget(){
   try { const v = +localStorage.getItem("ss_userPianoMem"); if (v > 0) return v * 1e9; } catch (e) {}
   return USER_PIANO.budget * ((navigator.deviceMemory || 0) >= 8 && !isIOSDevice() ? 2 : 1);
 }
-const USER_PIANO = { offsetFade: 0.03, symMinAge: 0.3, symFullAge: 1.8, symMinLeft: 0.5, symFullLeft: 1.5, symFade: 0.15, refRms: 0.081, budget: 1.0e9, conc: 6, raw: true, maxSrc: 192, cullDb: 90, layerSmooth: true, xfade: 6, xfadeExp: 1, xfadeMinCorr: 0.85,
+const USER_PIANO = { offsetFade: 0.03, symMinAge: 0.3, symFullAge: 1.8, symMinLeft: 0.5, symFullLeft: 1.5, symFade: 0.15, relFollow: 0.7, relFollowMax: 30, refRms: 0.081, budget: 1.0e9, conc: 6, raw: true, maxSrc: 192, cullDb: 90, layerSmooth: true, xfade: 6, xfadeExp: 1, xfadeMinCorr: 0.85,
   vary: Object.assign({ cents: 1.2, db: 0.3, off: 0.001, xfadeJitter: 0.08 }, window.USER_PIANO_VARY_OVERRIDE || {}) };   // xfade:換層漸層的半寬(力度;使用者 2026-11:「音色不要突然切換,應該是漸層」);xfadeExp:兩層權重 (1−x)^e、x^e(同一個音不同力度的錄音一半相關,介於線性 1 與等功率 0.5 之間,實測 0.75 最平)   // raw(使用者 2026-11:「外部 sfz 讓我聽預設的音色,不要改掉」):照 .sfz 原廠設定播,見 userPianoVoice
 /* 自己的音源的母帶處理(USER_PIANO_MASTER,使用者 2026-11:「原本的 S6 Omni 就已經很糊了,有辦法乾淨一點嗎?」「幫我跑 S6 母帶,改到你自己認為合理」):
    原廠模式(USER_PIANO.raw)以前直接進 masterBus,只經過最後的限幅器——Omni 這種前後兩組麥克風同時響的音源,限幅前峰值 +4.8dBFS、
@@ -12922,6 +12922,16 @@ function userBufAlign(b, amt, U){
   b.__alignMs = s / sr * 1000;
   return b;
 }
+/* 這個音放到 t 時比開頭 0.5 秒最大處小多少 dB(照錄音包絡,取所有錄音裡最大聲的;量不到回 0) */
+function userNoteDecayDb(srcs, when, t){
+  let best = -1;
+  for (const s of srcs) { const b = s.buffer; if (!b || !b.__env) continue; const env = b.__env, blk = b.__blk, rate = s.playbackRate.value || 1;
+    const n0 = Math.min(env.length, Math.ceil(0.5 * b.sampleRate / blk)); let pk = 0; for (let i = 0; i < n0; i++) if (env[i] > pk) pk = env[i];
+    if (!(pk > 0)) continue;
+    const k = Math.floor(Math.max(0, t - when) * rate * b.sampleRate / blk); const cur = k < env.length ? env[k] : 0;
+    best = Math.max(best, cur / pk); }
+  return best < 0 ? 0 : -20 * Math.log10(Math.max(1e-4, best));
+}
 /* 每 1024 個取樣的峰值(所有聲道),給「聽不到的尾巴不播」用 */
 function userBufEnv(b){
   const blk = 1024, n = Math.ceil(b.length / blk), env = new Float32Array(n);
@@ -13122,7 +13132,13 @@ function userPianoVoice(m, tm, when, vel, keyUp, damperAt, halfPedal, pedalDown,
       // 放鍵聲(制音器、機械聲)是固定音量錄的,不能用琴音的倍數(輕的層要放大很多 → 輕彈的音放鍵聲被放得太大,音色怪):
       // 用力度 100 那一層的倍數,再照原廠力度曲線(amp_veltrack/amp_velcurve 的平方近似)變小聲
       const add = o => { for (const s of o.srcs) { relSrcs.push(s); v.n++; if (relStop < Infinity) try { s.stop(relStop); } catch (e) {} } };
-      if (raw) { for (const [dec, list] of groups) if (dec * held < 60) add(userPianoPlayRegions(list, relAt, vq, gain * Math.pow(10, -dec * held / 20), tm, rg)); }   // rt_decay 已經小 60dB 以上的放鍵聲聽不到,不播(省 CPU)
+      // 制音器落下的聲音跟著琴弦當下多大聲(2026-12 使用者用 300 Grand:「有時候長音放踏板聲音很大聲」):
+      // 放鍵錄音是從剛彈下、弦還很大聲時錄的(或 rt_decay 只照按住時間粗估),長音踩著踏板響了好幾秒、弦已經小很多,
+      // 放踏板時每個音還是用剛彈時的音量放一次制音器聲,一整個和弦一起放就很突兀。真鋼琴制音器壓到的是當下的弦振動。
+      // 量這個音自己錄音的包絡(userBufEnv):放鍵那一刻比開頭 0.5 秒最大處小多少 dB,放鍵聲跟著小 relFollow 倍(最多 relFollowMax dB),
+      // 跟 rt_decay 取較小聲的那個;機械聲(release_key)與琴弦共鳴(sw_down)不套
+      const fol = USER_PIANO.relFollow > 0 ? userNoteDecayDb(srcs, when, relAt) * USER_PIANO.relFollow : 0;
+      if (raw) { for (const [dec, list] of groups) { const att = Math.max(dec * held, Math.min(USER_PIANO.relFollowMax, fol)); if (dec * held < 60) for (const sub of [list.filter(r => r.relKey), list.filter(r => !r.relKey)]) if (sub.length) add(userPianoPlayRegions(sub, relAt, vq, gain * Math.pow(10, -(sub[0].relKey ? dec * held : att) / 20), tm, rg)); } }   // rt_decay 已經小 60dB 以上的放鍵聲聽不到,不播(省 CPU)
       else {
         const relBase = userGainFor(100, userVelFor(100));
         for (const [dec, list] of groups) for (const r of list) add(userPianoPlayRegions([r], damperAt, vq, relBase * sfzVelGain(r.veltrack, vq) / sfzVelGain(r.veltrack, userVelFor(100)) * Math.pow(10, -dec * held / 20), tm, rg));
