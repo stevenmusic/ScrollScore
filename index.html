@@ -12348,7 +12348,7 @@ function userPianoBudget(){
   try { const v = +localStorage.getItem("ss_userPianoMem"); if (v > 0) return v * 1e9; } catch (e) {}
   return USER_PIANO.budget * ((navigator.deviceMemory || 0) >= 8 && !isIOSDevice() ? 2 : 1);
 }
-const USER_PIANO = { offsetFade: 0.03, symMinAge: 0.3, symFullAge: 1.8, refRms: 0.081, budget: 1.0e9, conc: 6, raw: true, maxSrc: 192, cullDb: 90, layerSmooth: true, xfade: 6, xfadeExp: 1, xfadeMinCorr: 0.85,
+const USER_PIANO = { offsetFade: 0.03, symMinAge: 0.3, symFullAge: 1.8, symMinLeft: 0.25, symFullLeft: 0.8, refRms: 0.081, budget: 1.0e9, conc: 6, raw: true, maxSrc: 192, cullDb: 90, layerSmooth: true, xfade: 6, xfadeExp: 1, xfadeMinCorr: 0.85,
   vary: Object.assign({ cents: 1.2, db: 0.3, off: 0.001, xfadeJitter: 0.08 }, window.USER_PIANO_VARY_OVERRIDE || {}) };   // xfade:換層漸層的半寬(力度;使用者 2026-11:「音色不要突然切換,應該是漸層」);xfadeExp:兩層權重 (1−x)^e、x^e(同一個音不同力度的錄音一半相關,介於線性 1 與等功率 0.5 之間,實測 0.75 最平)   // raw(使用者 2026-11:「外部 sfz 讓我聽預設的音色,不要改掉」):照 .sfz 原廠設定播,見 userPianoVoice
 /* 自己的音源的母帶處理(USER_PIANO_MASTER,使用者 2026-11:「原本的 S6 Omni 就已經很糊了,有辦法乾淨一點嗎?」「幫我跑 S6 母帶,改到你自己認為合理」):
    原廠模式(USER_PIANO.raw)以前直接進 masterBus,只經過最後的限幅器——Omni 這種前後兩組麥克風同時響的音源,限幅前峰值 +4.8dBFS、
@@ -13091,7 +13091,11 @@ function userPianoVoice(m, tm, when, vel, keyUp, damperAt, halfPedal, pedalDown,
       // 那條剛彈、正大聲響著的同一條弦的錄音(從中段起播)再疊一份 → 兩份同音錄音相位互相干擾(跟換層漸層沒對齊同一種問題)。
       // 真鋼琴上剛敲的弦本身很大聲,被泛音鍵帶動的那一點聽不到;所以照低音鍵按下多久給音量:symMinAge 秒內不放、到 symFullAge 秒才全量
       const h = heldAt(r.swDown, relAt), age = relAt - h.on;
-      const wq = Math.min(1, Math.max(0, (age - USER_PIANO.symMinAge) / (USER_PIANO.symFullAge - USER_PIANO.symMinAge))), w = wq * wq * (3 - 2 * wq);
+      // 低音鍵馬上就要放開的也不放(2026-12 同一位使用者:改了上面那條第 33 小節還是有雜音;用你的樂譜加照 300 Grand 寫法的代用音源重現,
+      // 每一次觸發那個低音鍵都在 1~12ms 後放開——換踏板那一刻右手和弦與左手低音幾乎同時放開,共鳴剛響就被 off_by 收掉,
+      // 變成一下 0.1~0.3 秒、跟正在響的同一條弦相位干擾的低頻雜音):剩下按著的時間 < symMinLeft 不放、到 symFullLeft 才全量
+      const left = h.up - relAt, sm = (x, a, b) => { const q = Math.min(1, Math.max(0, (x - a) / (b - a))); return q * q * (3 - 2 * q); };
+      const w = sm(age, USER_PIANO.symMinAge, USER_PIANO.symFullAge) * sm(left, USER_PIANO.symMinLeft, USER_PIANO.symFullLeft);
       if (w < 0.05) continue;
       const sg = audioCtx.createGain(); sg.gain.value = w; sg.connect(getUserPianoBus());
       const o = userPianoPlayRegions([r], relAt, vq, gain, tm, sg);
