@@ -12348,7 +12348,7 @@ function userPianoBudget(){
   try { const v = +localStorage.getItem("ss_userPianoMem"); if (v > 0) return v * 1e9; } catch (e) {}
   return USER_PIANO.budget * ((navigator.deviceMemory || 0) >= 8 && !isIOSDevice() ? 2 : 1);
 }
-const USER_PIANO = { offsetFade: 0.03, refRms: 0.081, budget: 1.0e9, conc: 6, raw: true, maxSrc: 192, cullDb: 90, layerSmooth: true, xfade: 6, xfadeExp: 1, xfadeMinCorr: 0.85,
+const USER_PIANO = { offsetFade: 0.03, symMinAge: 0.3, symFullAge: 1.8, refRms: 0.081, budget: 1.0e9, conc: 6, raw: true, maxSrc: 192, cullDb: 90, layerSmooth: true, xfade: 6, xfadeExp: 1, xfadeMinCorr: 0.85,
   vary: Object.assign({ cents: 1.2, db: 0.3, off: 0.001, xfadeJitter: 0.08 }, window.USER_PIANO_VARY_OVERRIDE || {}) };   // xfade:換層漸層的半寬(力度;使用者 2026-11:「音色不要突然切換,應該是漸層」);xfadeExp:兩層權重 (1−x)^e、x^e(同一個音不同力度的錄音一半相關,介於線性 1 與等功率 0.5 之間,實測 0.75 最平)   // raw(使用者 2026-11:「外部 sfz 讓我聽預設的音色,不要改掉」):照 .sfz 原廠設定播,見 userPianoVoice
 /* 自己的音源的母帶處理(USER_PIANO_MASTER,使用者 2026-11:「原本的 S6 Omni 就已經很糊了,有辦法乾淨一點嗎?」「幫我跑 S6 母帶,改到你自己認為合理」):
    原廠模式(USER_PIANO.raw)以前直接進 masterBus,只經過最後的限幅器——Omni 這種前後兩組麥克風同時響的音源,限幅前峰值 +4.8dBFS、
@@ -13086,10 +13086,17 @@ function userPianoVoice(m, tm, when, vel, keyUp, damperAt, halfPedal, pedalDown,
       // note_polyphony(300 Grand 的共鳴每組 2):同一條弦還在響的超過上限就收最舊的(以前沒管,快速反覆時同一條弦疊好幾份)
       const np = r.notePoly > 0 ? r.notePoly : Infinity;
       while (act.length >= np) { const x = act.shift(); x.sg.gain.cancelScheduledValues(relAt); x.sg.gain.setTargetAtTime(0, relAt, 0.02); for (const s2 of x.srcs) try { s2.stop(relAt + 0.12); } catch (e) {} x.end = relAt; }
-      const h = heldAt(r.swDown, relAt), sg = audioCtx.createGain(); sg.connect(getUserPianoBus());
+      // 剛彈下的低音弦不再被「帶動」(2026-12 使用者傳 300 Grand 共鳴開/關兩支影片:開的有雜音;兩支相減,多出來的幾乎全在 40~140Hz,
+      // 每次都在新的低音剛彈下時出現,比那一段低音只小 8~15dB):換踏板時前一個和弦的鍵常在新低音按下後才放開,共鳴就把
+      // 那條剛彈、正大聲響著的同一條弦的錄音(從中段起播)再疊一份 → 兩份同音錄音相位互相干擾(跟換層漸層沒對齊同一種問題)。
+      // 真鋼琴上剛敲的弦本身很大聲,被泛音鍵帶動的那一點聽不到;所以照低音鍵按下多久給音量:symMinAge 秒內不放、到 symFullAge 秒才全量
+      const h = heldAt(r.swDown, relAt), age = relAt - h.on;
+      const wq = Math.min(1, Math.max(0, (age - USER_PIANO.symMinAge) / (USER_PIANO.symFullAge - USER_PIANO.symMinAge))), w = wq * wq * (3 - 2 * wq);
+      if (w < 0.05) continue;
+      const sg = audioCtx.createGain(); sg.gain.value = w; sg.connect(getUserPianoBus());
       const o = userPianoPlayRegions([r], relAt, vq, gain, tm, sg);
       act.push({ at: relAt, sg, srcs: o.srcs, end: Math.min(o.bufEnd, r.offBy != null ? h.up + Math.max(0.02, r.release) : Infinity) }); SL.set(r.path, act);
-      if (r.offBy != null && h.up < o.bufEnd) { const rel = Math.max(0.02, r.release); sg.gain.setValueAtTime(1, Math.max(relAt, h.up)); sg.gain.setTargetAtTime(0, Math.max(relAt, h.up), rel / 5);
+      if (r.offBy != null && h.up < o.bufEnd) { const rel = Math.max(0.02, r.release); sg.gain.setValueAtTime(w, Math.max(relAt, h.up)); sg.gain.setTargetAtTime(0, Math.max(relAt, h.up), rel / 5);
         for (const s2 of o.srcs) try { s2.stop(Math.max(relAt, h.up) + rel); } catch (e) {} }
       for (const s2 of o.srcs) { relSrcs.push(s2); v.n++; }
       v.rel.push(sg);
