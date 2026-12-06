@@ -17979,9 +17979,10 @@ async function scheduleOfflineInSlices(onFrac){
 /* 2026-12 使用者:「尾音自然結束是對的,但影片不能太快消失」——以前結尾只留 1.2 秒(即時錄影 0.6 秒),最後一個和弦還在響就變黑、聲音被切掉。
    現在兩種匯出都留 EXPORT_TAIL.sec 秒:前面照常顯示讓尾音響著,EXPORT_TAIL.fadeAt 秒後才開始變黑,最後 audioFade 秒聲音跟著淡出(不會硬切) */
 // 2026-12 使用者:「尾音應該更長,不要收」——最後一個和弦照 FINAL_RING 響完,結尾留 7 秒,4.5 秒後才開始變黑,聲音只在最後 1.5 秒淡出(那時已經小很多)
-const EXPORT_TAIL = { sec: 7, fadeAt: 4.5, audioFade: 1.5 };
-const FINAL_RING = { sec: 12 };
-const END_FADE = { delay: EXPORT_TAIL.fadeAt, hold: 0.15, maxSec: 2.3, curve: 1.6 };
+// 之後使用者:「尾音太長了」→ 結尾 5 秒、3 秒後開始變黑、最後 1.2 秒聲音淡出;最後一個和弦多響 6 秒(影片結束後才落制音器,網頁播放時也不會拖太久)
+const EXPORT_TAIL = { sec: 5, fadeAt: 3, audioFade: 1.2 };
+const FINAL_RING = { sec: 6 };
+const END_FADE = { delay: EXPORT_TAIL.fadeAt, hold: 0.15, maxSec: 1.8, curve: 1.6 };
 function drawEndFade(ctx, cfg, afterEnd, tailSec){
   const span = Math.min(END_FADE.maxSec, tailSec - END_FADE.delay - END_FADE.hold);
   if (!(afterEnd > END_FADE.delay) || !(span > 0)) return;
