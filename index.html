@@ -12348,7 +12348,7 @@ function userPianoBudget(){
   try { const v = +localStorage.getItem("ss_userPianoMem"); if (v > 0) return v * 1e9; } catch (e) {}
   return USER_PIANO.budget * ((navigator.deviceMemory || 0) >= 8 && !isIOSDevice() ? 2 : 1);
 }
-const USER_PIANO = { offsetFade: 0.03, symMinAge: 0.3, symFullAge: 1.8, symMinLeft: 0.25, symFullLeft: 0.8, refRms: 0.081, budget: 1.0e9, conc: 6, raw: true, maxSrc: 192, cullDb: 90, layerSmooth: true, xfade: 6, xfadeExp: 1, xfadeMinCorr: 0.85,
+const USER_PIANO = { offsetFade: 0.03, symMinAge: 0.3, symFullAge: 1.8, symMinLeft: 0.5, symFullLeft: 1.5, symFade: 0.15, refRms: 0.081, budget: 1.0e9, conc: 6, raw: true, maxSrc: 192, cullDb: 90, layerSmooth: true, xfade: 6, xfadeExp: 1, xfadeMinCorr: 0.85,
   vary: Object.assign({ cents: 1.2, db: 0.3, off: 0.001, xfadeJitter: 0.08 }, window.USER_PIANO_VARY_OVERRIDE || {}) };   // xfade:換層漸層的半寬(力度;使用者 2026-11:「音色不要突然切換,應該是漸層」);xfadeExp:兩層權重 (1−x)^e、x^e(同一個音不同力度的錄音一半相關,介於線性 1 與等功率 0.5 之間,實測 0.75 最平)   // raw(使用者 2026-11:「外部 sfz 讓我聽預設的音色,不要改掉」):照 .sfz 原廠設定播,見 userPianoVoice
 /* 自己的音源的母帶處理(USER_PIANO_MASTER,使用者 2026-11:「原本的 S6 Omni 就已經很糊了,有辦法乾淨一點嗎?」「幫我跑 S6 母帶,改到你自己認為合理」):
    原廠模式(USER_PIANO.raw)以前直接進 masterBus,只經過最後的限幅器——Omni 這種前後兩組麥克風同時響的音源,限幅前峰值 +4.8dBFS、
@@ -13098,7 +13098,8 @@ function userPianoVoice(m, tm, when, vel, keyUp, damperAt, halfPedal, pedalDown,
       const w = sm(age, USER_PIANO.symMinAge, USER_PIANO.symFullAge) * sm(left, USER_PIANO.symMinLeft, USER_PIANO.symFullLeft);
       if (w < 0.05) continue;
       const sg = audioCtx.createGain(); sg.gain.value = w; sg.connect(getUserPianoBus());
-      const o = userPianoPlayRegions([r], relAt, vq, gain, tm, sg);
+      // 共鳴是被帶動、慢慢長出來的,不會一下就出現:至少淡入 symFade 秒(以前 0.03 秒,換踏板處那一下有高頻,聽起來像金屬聲)
+      const o = userPianoPlayRegions([{ ...r, attack: Math.max(r.attack || 0, USER_PIANO.symFade) }], relAt, vq, gain, tm, sg);
       act.push({ at: relAt, sg, srcs: o.srcs, end: Math.min(o.bufEnd, r.offBy != null ? h.up + Math.max(0.02, r.release) : Infinity) }); SL.set(r.path, act);
       if (r.offBy != null && h.up < o.bufEnd) { const rel = Math.max(0.02, r.release); sg.gain.setValueAtTime(w, Math.max(relAt, h.up)); sg.gain.setTargetAtTime(0, Math.max(relAt, h.up), rel / 5);
         for (const s2 of o.srcs) try { s2.stop(Math.max(relAt, h.up) + rel); } catch (e) {} }
