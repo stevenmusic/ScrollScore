@@ -1076,6 +1076,9 @@ body.score-loaded.header-export-hidden #exportHdrBtn{display:none}
       <label class="switch-row" id="userPianoVelToneRow" hidden data-i18n-attr="title:userPianoVelToneTitle">
         <span class="switch"><input type="checkbox" id="userPianoVelTone"><span class="switch-track"></span></span><span class="switch-text"><span data-i18n="userPianoVelTone">力度音色</span></span>
       </label>
+      <label class="switch-row" id="userPianoSymResRow" hidden data-i18n-attr="title:userPianoSymResTitle">
+        <span class="switch"><input type="checkbox" id="userPianoSymRes"><span class="switch-track"></span></span><span class="switch-text"><span data-i18n="userPianoSymRes">琴弦共鳴</span></span>
+      </label>
       <button class="btn" type="button" id="userPianoMidiBtn" hidden data-i18n="userPianoMidi" data-i18n-attr="title:userPianoMidiTitle">MIDI 存成 WAV</button>
       <input type="file" id="userPianoMidiFile" accept=".mid,.midi,audio/midi,audio/x-midi,application/octet-stream" hidden>
       <span id="userPianoInfo" class="switch-sub"></span>
@@ -1635,7 +1638,7 @@ const I18N = {
     statusDrumKitReady: "鼓音色就緒",
     statusLoadingPiano: "載入鋼琴音色中…{pct}%",
     statusPianoReady: "鋼琴已就緒",
-    userPianoLabel: "自己的音源", userPianoMaster: "母帶處理", userPianoAlign: "左右對齊", userPianoAlignOff: "原始", userPianoAlignFull: "對齊", userPianoVelTone: "力度音色", userPianoVelToneTitle: "輕彈稍暗、重彈稍亮(每個音依力度加一點高頻,約 ±4dB);跟真鋼琴比,這套音源輕重之間的音色變化只有一半左右", userPianoMidi: "MIDI 存成 WAV", userPianoMidiTitle: "選一份 MIDI 演奏,用目前的音源與設定離線彈一遍、存成 WAV(比對音色用;時間、力度、踏板照 MIDI)", userPianoMidiBusy: "MIDI 存成 WAV:{msg}", userPianoMidiDone: "已存成 WAV({name},{sec} 秒)", userPianoMidiFail: "MIDI 存成 WAV 失敗:{msg}", userPianoAlignTitle: "兩支分開擺的麥克風錄的音源,同一個音到左右的時間差會讓部分頻率互相抵消(手機上變薄、耳機上中間空空的)。對齊 = 每個錄音載入時把左右的時間差修掉", userPianoSpace: "空間感", userPianoSpaceTitle: "加上真實音樂廳與房間的殘響(跟內建鋼琴同一份錄音),不改音源本身的聲音;0 = 照原廠,50 = 跟內建鋼琴一樣", userPianoMasterTitle: "打開:後方/房間麥克風降一點(比較乾淨),再走跟內建鋼琴一樣的母帶(低音尖峰控制、響度、手機喇叭補償);關掉:照 .sfz 原廠聲音直接輸出", userPianoPick: "選擇 SFZ 資料夾", userPianoOff: "改回內建", userPianoSfzAria: "選擇 SFZ 檔", userPianoMemAria: "自己的音源可以用多少記憶體", userPianoMemAuto: "記憶體:自動({gb} GB)", userPianoMemGB: "記憶體 {gb} GB", userPianoTrimmed: "。記憶體上限放不下完整錄音,部分長音的尾巴被截短,可以調高記憶體上限(太高可能讓分頁當掉)",
+    userPianoLabel: "自己的音源", userPianoMaster: "母帶處理", userPianoAlign: "左右對齊", userPianoAlignOff: "原始", userPianoAlignFull: "對齊", userPianoVelTone: "力度音色", userPianoSymRes: "琴弦共鳴", userPianoSymResTitle: "音源附的琴弦共鳴(按著低音鍵、放開別的鍵時,從琴弦錄音中段放一小段);聽到金屬聲、雜音時可以關掉比較", userPianoVelToneTitle: "輕彈稍暗、重彈稍亮(每個音依力度加一點高頻,約 ±4dB);跟真鋼琴比,這套音源輕重之間的音色變化只有一半左右", userPianoMidi: "MIDI 存成 WAV", userPianoMidiTitle: "選一份 MIDI 演奏,用目前的音源與設定離線彈一遍、存成 WAV(比對音色用;時間、力度、踏板照 MIDI)", userPianoMidiBusy: "MIDI 存成 WAV:{msg}", userPianoMidiDone: "已存成 WAV({name},{sec} 秒)", userPianoMidiFail: "MIDI 存成 WAV 失敗:{msg}", userPianoAlignTitle: "兩支分開擺的麥克風錄的音源,同一個音到左右的時間差會讓部分頻率互相抵消(手機上變薄、耳機上中間空空的)。對齊 = 每個錄音載入時把左右的時間差修掉", userPianoSpace: "空間感", userPianoSpaceTitle: "加上真實音樂廳與房間的殘響(跟內建鋼琴同一份錄音),不改音源本身的聲音;0 = 照原廠,50 = 跟內建鋼琴一樣", userPianoMasterTitle: "打開:後方/房間麥克風降一點(比較乾淨),再走跟內建鋼琴一樣的母帶(低音尖峰控制、響度、手機喇叭補償);關掉:照 .sfz 原廠聲音直接輸出", userPianoPick: "選擇 SFZ 資料夾", userPianoOff: "改回內建", userPianoSfzAria: "選擇 SFZ 檔", userPianoMemAria: "自己的音源可以用多少記憶體", userPianoMemAuto: "記憶體:自動({gb} GB)", userPianoMemGB: "記憶體 {gb} GB", userPianoTrimmed: "。記憶體上限放不下完整錄音,部分長音的尾巴被截短,可以調高記憶體上限(太高可能讓分頁當掉)",
     userPianoReady: "自己的音源已就緒({name})", userPianoNoSfz: "資料夾裡找不到 .sfz 檔", userPianoNoRegions: "這個 .sfz 裡沒有可用的取樣",
     instMandolin: "曼陀林", userPluckLabel: "撥弦音源", userPluckOff: "移除", userPluckMain: "撥奏", userPluckTrem: "輪指", userPluckTremNone: "(不用,拆成快速重撥)", userPluckAuto: "長音自動輪指", userPluckAutoTitle: "譜上沒寫輪指,但音很長(約 1.2 秒以上、不是斷奏)時也用輪指錄音(曼陀林彈長音的慣例)", userPluckNone: "曼陀林要先選音源資料夾,現在是合成的撥弦聲。", userPluckInfo: "{name}:音域 {lo}~{hi}{trem}(超出的音移八度;檔案只在這台電腦,重新整理後要再選一次)", userPluckHasTrem: ",有輪指", userPluckNoTrem: ",沒有輪指錄音(譜上的輪指拆成快速重撥)", userPluckRR: "。記憶體不夠,輪替錄音只載前 {n} 個",
     userPianoLoading: "讀取音源中…", userPianoInfo: "{name}:{n} 個取樣區域{ped}(檔案只在這台電腦,不會上傳;重新整理後要再選一次)", userPianoPed: ",有踩踏板取樣", userPianoFail: "讀取失敗:{msg}", userPianoReselect: "上次用的是「{name}」。重新整理後要再選一次資料夾,現在是內建鋼琴。", expToneUser: "鋼琴音色:自己的音源({name})", expToneBuiltin: "鋼琴音色:內建",
@@ -1908,7 +1911,7 @@ const I18N = {
     statusDrumKitReady: "Drum sounds ready",
     statusLoadingPiano: "Loading piano sounds… {pct}%",
     statusPianoReady: "Piano ready",
-    userPianoLabel: "Own library", userPianoMaster: "Mastering", userPianoAlign: "L/R align", userPianoAlignOff: "Original", userPianoAlignFull: "Aligned", userPianoVelTone: "Velocity tone", userPianoVelToneTitle: "Soft notes slightly darker, loud notes slightly brighter (about ±4 dB of treble per note by velocity); compared with a real piano, this library changes tone with velocity only about half as much", userPianoMidi: "MIDI to WAV", userPianoMidiTitle: "Pick a MIDI performance; it is played offline with the current library and settings and saved as WAV (for tone comparison; timing, velocity and pedal follow the MIDI)", userPianoMidiBusy: "MIDI to WAV: {msg}", userPianoMidiDone: "Saved WAV ({name}, {sec} s)", userPianoMidiFail: "MIDI to WAV failed: {msg}", userPianoAlignTitle: "Libraries recorded with a spaced microphone pair reach left and right at slightly different times, which cancels some frequencies (thin on phones, hollow on headphones). Aligned removes that time difference from every recording as it loads", userPianoSpace: "Space", userPianoSpaceTitle: "Adds real concert-hall and room reverb (the same recordings as the built-in piano) without changing the library itself; 0 = as shipped, 50 = same as the built-in piano", userPianoMasterTitle: "On: lowers rear/room microphones a little (cleaner), then uses the same mastering as the built-in piano (bass peak control, loudness, phone speaker compensation). Off: plays the .sfz exactly as shipped", userPianoPick: "Choose SFZ folder", userPianoOff: "Use built-in", userPianoSfzAria: "Choose SFZ file", userPianoMemAria: "How much memory your library may use", userPianoMemAuto: "Memory: auto ({gb} GB)", userPianoMemGB: "Memory {gb} GB", userPianoTrimmed: ". The full recordings don't fit in the memory limit, so some long tails are shortened; raise the limit (too high may crash the tab)",
+    userPianoLabel: "Own library", userPianoMaster: "Mastering", userPianoAlign: "L/R align", userPianoAlignOff: "Original", userPianoAlignFull: "Aligned", userPianoVelTone: "Velocity tone", userPianoSymRes: "String resonance", userPianoSymResTitle: "The library's sympathetic string resonance (plays part of a string recording when you release a key while a bass key is held); turn off to compare if you hear a metallic or noisy sound", userPianoVelToneTitle: "Soft notes slightly darker, loud notes slightly brighter (about ±4 dB of treble per note by velocity); compared with a real piano, this library changes tone with velocity only about half as much", userPianoMidi: "MIDI to WAV", userPianoMidiTitle: "Pick a MIDI performance; it is played offline with the current library and settings and saved as WAV (for tone comparison; timing, velocity and pedal follow the MIDI)", userPianoMidiBusy: "MIDI to WAV: {msg}", userPianoMidiDone: "Saved WAV ({name}, {sec} s)", userPianoMidiFail: "MIDI to WAV failed: {msg}", userPianoAlignTitle: "Libraries recorded with a spaced microphone pair reach left and right at slightly different times, which cancels some frequencies (thin on phones, hollow on headphones). Aligned removes that time difference from every recording as it loads", userPianoSpace: "Space", userPianoSpaceTitle: "Adds real concert-hall and room reverb (the same recordings as the built-in piano) without changing the library itself; 0 = as shipped, 50 = same as the built-in piano", userPianoMasterTitle: "On: lowers rear/room microphones a little (cleaner), then uses the same mastering as the built-in piano (bass peak control, loudness, phone speaker compensation). Off: plays the .sfz exactly as shipped", userPianoPick: "Choose SFZ folder", userPianoOff: "Use built-in", userPianoSfzAria: "Choose SFZ file", userPianoMemAria: "How much memory your library may use", userPianoMemAuto: "Memory: auto ({gb} GB)", userPianoMemGB: "Memory {gb} GB", userPianoTrimmed: ". The full recordings don't fit in the memory limit, so some long tails are shortened; raise the limit (too high may crash the tab)",
     userPianoReady: "Own piano ready ({name})", userPianoNoSfz: "No .sfz file in this folder", userPianoNoRegions: "No usable samples in this .sfz",
     instMandolin: "Mandolin", userPluckLabel: "Plucked library", userPluckOff: "Remove", userPluckMain: "Picked", userPluckTrem: "Tremolo", userPluckTremNone: "(none: fast repeated picks)", userPluckAuto: "Auto tremolo on long notes", userPluckAutoTitle: "Use the tremolo recordings for long notes (about 1.2 s or more, not staccato) even when the score has no tremolo mark, as mandolin players usually do", userPluckNone: "Choose a library folder for the mandolin first; a synthesized pluck is playing now.", userPluckInfo: "{name}: recorded {lo}–{hi}{trem} (notes outside move by octaves; files stay on this computer, choose again after reloading)", userPluckHasTrem: ", with tremolo", userPluckNoTrem: ", no tremolo recordings (score tremolos become fast repeated picks)", userPluckRR: ". Not enough memory: only the first {n} round robins are loaded",
     userPianoLoading: "Reading library…", userPianoInfo: "{name}: {n} regions{ped} (files stay on this computer; choose again after reloading)", userPianoPed: ", with pedal-down samples", userPianoFail: "Could not read: {msg}", userPianoReselect: "Last time you used “{name}”. Choose the folder again after reloading; the built-in piano is playing now.", expToneUser: "Piano sound: own library ({name})", expToneBuiltin: "Piano sound: built-in",
@@ -7301,7 +7304,7 @@ function rubatoPredict(x){
 // 旋律最高點停留也已拿掉(peak/peakPrev = 1;使用者 2026-10:「要看旋律還有沒有繼續進行」「還是有漏洞」——4 小節硬切的樂句、
 // 「最高音 ≠ 樂句目標」、右手伴奏被當成旋律、固定一拍門檻都會判錯,加錯的停留比不加更糟)。非古典只剩整首最後漸慢 + 譜上 rit./延長記號
 const SECTION_ARC = { amp: 5, arcLow: 0.5, repeat: 2.5 };
-const POP_BREATH = { sectionEnd: 1, toChorus: 1, phraseEnd: 1, peak: 1, peakPrev: 1, endBars: 2, end: 0.85 };
+const POP_BREATH = { sectionEnd: 1, toChorus: 1, phraseEnd: 1, peak: 1, peakPrev: 1, endBars: 2, end: 0.93 };   // end 0.85 → 0.93(2026-12 使用者:「結尾幾小節不用放慢太多」)
 /* 快歌、慢歌(使用者選的,2026-10;只用在非古典):流行的快歌要穩、照拍子走,慢歌(抒情)才有呼吸。
    速度 = 樂譜寫的速度換成「每分鐘幾拍」(拍 = beatLen,6/8 是附點四分音符;沒寫速度用目前的速度),
    ≤ slowBpm 跟以前一樣(×1),≥ fastBpm 剩 minScale,中間線性。縮的是模型的放慢量與曲尾漸慢(0.85 → 1 − 0.15×倍數);
@@ -7356,7 +7359,8 @@ function popBreathFactors(){
   // ④ 曲尾:照演奏位置(2026-10 檢查:以前用記譜位置,D.C. al Fine / D.S. al Coda 的譜在樂譜最後兩小節〔演奏到一半、還要跳回去〕
   // 漸慢到 0.85,真正結束的地方反而照拍子;一般反覆在樂譜最後結束,兩者相同)
   const perf = events.map(ev => ev.tWhole), endP = Math.max(...perf) + 1e-3;
-  slowTo(endP - POP_BREATH.endBars * barLen, endP, 1 - (1 - POP_BREATH.end) * tScale, perf);
+  f.endTo = 1 - (1 - POP_BREATH.end) * tScale;
+  slowTo(endP - POP_BREATH.endBars * barLen, endP, f.endTo, perf);
   return f;
 }
 /* 漸強處往前推(使用者選方案 A,2026-10;只用在非古典,彈性速度開著才有):真人彈流行抒情時進副歌、漸強的地方會稍微往前推,
@@ -7609,7 +7613,9 @@ function buildRubatoMap(){
   // 長短依記號形狀/文字(fermataFactors,已併在 wf 裡);倍率範圍限制之後才套,很長的延長(0.33)不會被 0.45 下限擋掉
   // (以前最後一小節再 ×0.83,新倍率下會慢到 50%、真人 37%,拿掉)
   for (let i = 0; i < n; i++) {
-    if (popBreath) mult[i] *= popBreath[i];
+    // 曲尾漸慢範圍裡模型的放慢不再疊上去(2026-12 使用者:「結尾幾小節不用放慢太多」——以前 模型 × 曲尾漸慢,最後一拍慢到 1.3 倍):
+    // 取兩者較慢的,但不慢過曲尾漸慢的終點(譜上 rit./延長記號照做,見下面)
+    if (popBreath) { if (popBreath[i] < 1) mult[i] = Math.min(Math.max(mult[i], popBreath.endTo), popBreath[i]); else mult[i] *= popBreath[i]; }
     mult[i] = Math.max(RUBATO_MULT_RANGE[0], Math.min(RUBATO_MULT_RANGE[1], mult[i]));
     // 譜上的 rit./accel./延長記號:至少慢/快到記號的程度(模型本身也有 rit./延長特徵,取較明顯的,不重複疊加)
     if (wf[i] < 1) mult[i] = Math.min(mult[i], wf[i]); else if (wf[i] > 1) mult[i] = Math.max(mult[i], wf[i]);
@@ -9308,6 +9314,7 @@ function userPianoUiUpdate(){
   $("userPianoAlignRow").hidden = !on;
   $("userPianoMidiBtn").hidden = !on;
   $("userPianoVelToneRow").hidden = !(on && userPianoVelToneFits());
+  $("userPianoSymResRow").hidden = !(on && userPiano.regions && userPiano.regions.some(r => r.swDown != null));
   const sel = $("userPianoSfz");
   sel.hidden = !(on && userPiano.sfzList.length > 1);
   if (on) {
@@ -9475,6 +9482,9 @@ function initUserPianoUi(){
   const vtn = $("userPianoVelTone");
   try { vtn.checked = localStorage.getItem("ss_userPianoVelTone") !== "0"; } catch (e) { vtn.checked = true; }
   vtn.addEventListener("change", () => { try { localStorage.setItem("ss_userPianoVelTone", vtn.checked ? "1" : "0"); } catch (e) {} });
+  const syr = $("userPianoSymRes");
+  syr.checked = userPianoSymResOn();
+  syr.addEventListener("change", () => { try { localStorage.setItem("ss_userPianoSymRes", syr.checked ? "1" : "0"); } catch (e) {} });
   // MIDI 存成 WAV(比對音色用,見 renderMidiToWav)
   $("userPianoMidiBtn").addEventListener("click", () => $("userPianoMidiFile").click());
   $("userPianoMidiFile").addEventListener("change", async e => {
@@ -12338,7 +12348,7 @@ function userPianoBudget(){
   try { const v = +localStorage.getItem("ss_userPianoMem"); if (v > 0) return v * 1e9; } catch (e) {}
   return USER_PIANO.budget * ((navigator.deviceMemory || 0) >= 8 && !isIOSDevice() ? 2 : 1);
 }
-const USER_PIANO = { refRms: 0.081, budget: 1.0e9, conc: 6, raw: true, maxSrc: 192, cullDb: 90, layerSmooth: true, xfade: 6, xfadeExp: 1, xfadeMinCorr: 0.85,
+const USER_PIANO = { offsetFade: 0.03, refRms: 0.081, budget: 1.0e9, conc: 6, raw: true, maxSrc: 192, cullDb: 90, layerSmooth: true, xfade: 6, xfadeExp: 1, xfadeMinCorr: 0.85,
   vary: Object.assign({ cents: 1.2, db: 0.3, off: 0.001, xfadeJitter: 0.08 }, window.USER_PIANO_VARY_OVERRIDE || {}) };   // xfade:換層漸層的半寬(力度;使用者 2026-11:「音色不要突然切換,應該是漸層」);xfadeExp:兩層權重 (1−x)^e、x^e(同一個音不同力度的錄音一半相關,介於線性 1 與等功率 0.5 之間,實測 0.75 最平)   // raw(使用者 2026-11:「外部 sfz 讓我聽預設的音色,不要改掉」):照 .sfz 原廠設定播,見 userPianoVoice
 /* 自己的音源的母帶處理(USER_PIANO_MASTER,使用者 2026-11:「原本的 S6 Omni 就已經很糊了,有辦法乾淨一點嗎?」「幫我跑 S6 母帶,改到你自己認為合理」):
    原廠模式(USER_PIANO.raw)以前直接進 masterBus,只經過最後的限幅器——Omni 這種前後兩組麥克風同時響的音源,限幅前峰值 +4.8dBFS、
@@ -12859,6 +12869,9 @@ function userPianoXLag(pa, pb, U = userPiano){
    (同一個音 300 Grand 減真鋼琴:力度 20~40 亮 7.5dB、80~100 暗 7.9dB;四段同方向)。每個音加一個 freq 高頻架,
    力度 v0 以下 db0、v1 以上 db1、中間線性:輕彈稍暗、重彈稍亮。設定「力度音色」#userPianoVelTone,記在 ss_userPianoVelTone(預設開,"0" = 關) */
 const USER_PIANO_VELTONE = Object.assign({ only: /300[ _-]?grand/i, freq: 2000, v0: 30, v1: 100, db0: -4, db1: 4 }, window.USER_PIANO_VELTONE_OVERRIDE || {});
+/* 琴弦共鳴開關(2026-12 使用者:300 Grand 第 33 小節「之前說過的金屬聲」還在,前面某一小節也有):
+   有 sw_down 的放鍵區域(300 Grand 的 CFX_SympRes)可以整組關掉;記在 ss_userPianoSymRes,預設開(照原廠),"0" = 關 */
+function userPianoSymResOn(){ try { return localStorage.getItem("ss_userPianoSymRes") !== "0"; } catch (e) { return true; } }
 function userPianoVelToneFits(U = userPiano){ const L = USER_PIANO_VELTONE.only; return !!(U && (!L || L.test(String(U.sfzName || U.name || "")))); }
 function userPianoVelToneOn(){
   if (!userPianoVelToneFits()) return false;
@@ -12934,7 +12947,10 @@ function userPianoPlayRegions(regs, when, vel, gainMul, tm, dest, vr, shift = 0)
     // 層內不再套音源的力度曲線(amp_veltrack/amp_velcurve):大小聲由 userGainFor 照內建曲線決定,這裡只用區域本身的 volume。
     // 以前層內照 (力度/127)² 起伏、跨層又被校正拉回 → 換層時音量鋸齒(p→mp 力度 39→40 反而小 3dB,使用者:「整首都不自然」)
     const g = audioCtx.createGain(), amp = gainMul * r.amp * (USER_PIANO.raw ? sfzVelAmp(r, vel) * userLayerSmooth(r, vel) : 1) * (vr ? Math.pow(10, vr.db / 20) : 1) * userPianoMicMul(r);
-    if (r.attack > 0.002) { g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(amp, when + r.attack); } else g.gain.setValueAtTime(amp, when);
+    // 從錄音中段開始播(offset > 0,例如 300 Grand 的琴弦共鳴從第 88000 個取樣開始)又沒寫 ampeg_attack 時,波形從中間直接切進來
+    // 會有一下「喀/叮」的金屬聲(2026-12 使用者:第 33 小節金屬聲);至少淡入 USER_PIANO.offsetFade 秒。從頭播的錄音不受影響
+    const atk = r.attack > 0.002 ? r.attack : (r.offset > 0 ? USER_PIANO.offsetFade : 0);
+    if (atk > 0.002) { g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(amp, when + atk); } else g.gain.setValueAtTime(amp, when);
     let node = src;
     if (r.cutoff > 0) {
       const f = audioCtx.createBiquadFilter(); f.type = "lowpass";
@@ -13060,7 +13076,7 @@ function userPianoVoice(m, tm, when, vel, keyUp, damperAt, halfPedal, pedalDown,
   } else relPlans.push([damperAt, userPianoMatch(m, vq, pedAtUp, "release", rv), true]);
   for (let [relAt, rr, keyTime] of relPlans) {
     // sw_down:那個鍵這時沒按著就不放;有按著的另外接一個音量,照那個鍵放開的時間收(off_by,用區域自己的 ampeg_release)
-    const swList = rr.filter(r => r.swDown != null && heldAt(r.swDown, relAt));
+    const swList = userPianoSymResOn() ? rr.filter(r => r.swDown != null && heldAt(r.swDown, relAt)) : [];
     rr = rr.filter(r => r.swDown == null);
     const SL = U.symLast || (U.symLast = new Map());
     for (const r of swList) {
@@ -17926,7 +17942,10 @@ async function scheduleOfflineInSlices(onFrac){
 /* 片尾淡出變黑(使用者同意 2026-10):樂曲結束後的結尾留白(快速匯出 1.2 秒、即時錄影 0.6 秒)裡,整個畫面淡到黑,
    聲音不動、影片長度不變。結束後 END_FADE.delay 秒開始,到結尾前 END_FADE.hold 秒全黑;前段慢後段快(p^1.6),
    不會像突然關燈。afterEnd = 已經超過樂曲結尾幾秒(負的 = 還沒結束,不畫) */
-const END_FADE = { delay: 0.1, hold: 0.1, maxSec: 1.0, curve: 1.6 };
+/* 2026-12 使用者:「尾音自然結束是對的,但影片不能太快消失」——以前結尾只留 1.2 秒(即時錄影 0.6 秒),最後一個和弦還在響就變黑、聲音被切掉。
+   現在兩種匯出都留 EXPORT_TAIL.sec 秒:前面照常顯示讓尾音響著,EXPORT_TAIL.fadeAt 秒後才開始變黑,最後 audioFade 秒聲音跟著淡出(不會硬切) */
+const EXPORT_TAIL = { sec: 3.5, fadeAt: 1.6, audioFade: 1.2 };
+const END_FADE = { delay: EXPORT_TAIL.fadeAt, hold: 0.15, maxSec: 2.0, curve: 1.6 };
 function drawEndFade(ctx, cfg, afterEnd, tailSec){
   const span = Math.min(END_FADE.maxSec, tailSec - END_FADE.delay - END_FADE.hold);
   if (!(afterEnd > END_FADE.delay) || !(span > 0)) return;
@@ -17937,7 +17956,7 @@ function drawEndFade(ctx, cfg, afterEnd, tailSec){
   ctx.fillRect(0, 0, cfg.W, cfg.H);
   ctx.restore();
 }
-const FAST_EXPORT = { lead: 0.4, tail: 1.2, audioBitrate: 192000, keyEverySec: 2, minSpeed: 1.0 };   // minSpeed:試編至少要幾倍速才用快速匯出。2026-10 從 1.2 改 1.0:聲音處理兩邊都要做,影片編碼不比樂曲長就不吃虧,而且每一格都完整、不會掉格
+const FAST_EXPORT = { lead: 0.4, tail: EXPORT_TAIL.sec, audioBitrate: 192000, keyEverySec: 2, minSpeed: 1.0 };   // minSpeed:試編至少要幾倍速才用快速匯出。2026-10 從 1.2 改 1.0:聲音處理兩邊都要做,影片編碼不比樂曲長就不吃虧,而且每一格都完整、不會掉格
 // 取樣率跟著播放用的 AudioContext(殘響等 ConvolverNode 的 IR 是照它解碼的,離線 context 取樣率不同會出錯);通常 48000 或 44100
 function fastExportSampleRate(){ return (audioCtx && audioCtx.sampleRate) || 48000; }
 const MUXER_URLS = {
@@ -18105,6 +18124,11 @@ function pickHealthyPcm(buf, cap, sr){
   if (stCap && stCap.ok) return { L: cap.L, R: cap.R, st: stCap, src: "抄本", info };
   return { L: null, info };
 }
+// 結尾最後 EXPORT_TAIL.audioFade 秒聲音淡出(餘音照常響到這裡,影片結束時不會硬切)
+function exportTailFade(L, R, sr){
+  const n = Math.min(L.length, Math.round(EXPORT_TAIL.audioFade * sr)), s0 = L.length - n;
+  for (let i = 0; i < n; i++) { const g = 0.5 + 0.5 * Math.cos(Math.PI * (i + 1) / n); L[s0 + i] *= g; R[s0 + i] *= g; }
+}
 // 整段聲音:離線合成(母帶限幅器之前)+ 響度分析 → 增益 → 限幅器;回傳 [L, R](已經是最後要放進影片的聲音)
 async function renderExportAudioFast(rangeStart, rangeEnd, onProgress){
   const sr = fastExportSampleRate(), lead = FAST_EXPORT.lead, tail = FAST_EXPORT.tail;
@@ -18194,6 +18218,7 @@ async function renderExportAudioFast(rangeStart, rangeEnd, onProgress){
   console.info("快速匯出聲音:" + fastAudioHealth);
   if (!st1.ok || st1.hf > st0.hf * 2 + 0.05) throw new Error(T("fastNoteNoSound", { msg: fastAudioHealth }));
   fastTimes.aLimit = (performance.now() - tLim) / 1000;
+  exportTailFade(L, R, sr);
   return [L, R];
 }
 /* 一段聲音正不正常:有沒有 NaN/無限大、音量、8kHz 以上的比例、左右相關(音樂左右高度相關,雜訊左右無關)。
@@ -19246,12 +19271,14 @@ async function exportVideo(cfg){
       const rangeStart = cfg.startSec != null ? Math.max(0, cfg.startSec) : 0;
       const rangeEnd = cfg.endSec != null ? Math.min(totalSec(), cfg.endSec) : totalSec();
 
-      const LEAD = 0.4, TAIL = 0.6;
+      const LEAD = 0.4, TAIL = EXPORT_TAIL.sec;
       const t0 = audioCtx.currentTime + 0.1;
       startCtxTime = t0 + LEAD;
       scheduled = [];
       scheduleExportRange(rangeStart, rangeEnd, calib);
       const total = rangeEnd - rangeStart;
+      { const tEnd = t0 + LEAD + total + TAIL, gv = masterBus.gain.value;   // 結尾聲音淡出(跟快速匯出一樣)
+        masterBus.gain.setValueAtTime(gv, tEnd - EXPORT_TAIL.audioFade); masterBus.gain.linearRampToValueAtTime(0, tEnd); }
 
       // 進度文字與進度條每秒只會真的變化一兩次,但繪製迴圈是每秒 60 次。原本每一格都寫這三個
       // DOM,等於每秒觸發 180 次樣式重算與重繪。匯出時 CPU 已經被即時編碼吃滿,這些多餘的重繪
@@ -19340,7 +19367,7 @@ async function exportVideo(cfg){
   }
   if (aDest) { try { masterOut.disconnect(aDest); } catch(e){} }
   if (monitorOut) { monitorOut.gain.cancelScheduledValues(0); monitorOut.gain.value = 1; }
-  if (masterBus) masterBus.gain.value = 1;   // 響度標準化只用在匯出,App 裡播放恢復原本音量
+  if (masterBus) { masterBus.gain.cancelScheduledValues(0); masterBus.gain.value = 1; }   // 響度標準化只用在匯出,App 裡播放恢復原本音量
   setLimiterRelease(0);
   setExportCeiling(false);
   stopAudioOnly();
