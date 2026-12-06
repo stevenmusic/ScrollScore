@@ -9277,7 +9277,13 @@ function scheduleEventNotes(ev, t, base, calib, isGuitar, live, st){
             last ? n : { autoPedal: n.autoPedal });
         });
       }
-      else { if (!isGuitar) n._pedChange = !!ev.pedalChange; scheduleNote(n.freq, Math.max(now, base + t + rollT + ((isGuitar ? n.gdt : n.pdt) || 0)), durSec, ev.legato, ev.pedalOn, chordAnchors, noteHarmonyEndSec, n.artic !== undefined ? n.artic : ev.artic, noteTech, n.staff, isGuitar ? n.gvel : n.pvel, n); }
+      else {
+        if (!isGuitar) n._pedChange = !!ev.pedalChange;
+        // 最後一個和弦讓它自然響完(FINAL_RING,2026-12 使用者:「尾音應該更長,不要收」):鋼琴響到樂曲結尾的音(不是斷音類),
+        // 照「踩著踏板、手還按著」再響 FINAL_RING.sec 秒才落制音器,以前照譜上時值/踏板放開,樂曲一結束就收掉
+        const art0 = n.artic !== undefined ? n.artic : ev.artic;
+        const fin = !isGuitar && FINAL_RING.sec > 0 && ev.tWhole + holdW >= totalWhole - 1e-6 && !(art0 && (art0.staccato || art0.staccatissimo || art0.spiccato));
+        scheduleNote(n.freq, Math.max(now, base + t + rollT + ((isGuitar ? n.gdt : n.pdt) || 0)), durSec, ev.legato, fin || ev.pedalOn, chordAnchors, fin ? base + posToSec(totalWhole, calib) + FINAL_RING.sec : noteHarmonyEndSec, n.artic !== undefined ? n.artic : ev.artic, noteTech, n.staff, isGuitar ? n.gvel : n.pvel, n); }
     } catch (e) {
       st.errCount++; st.lastErr = e;
       console.error("排程音符失敗:", e);
@@ -17972,8 +17978,10 @@ async function scheduleOfflineInSlices(onFrac){
    不會像突然關燈。afterEnd = 已經超過樂曲結尾幾秒(負的 = 還沒結束,不畫) */
 /* 2026-12 使用者:「尾音自然結束是對的,但影片不能太快消失」——以前結尾只留 1.2 秒(即時錄影 0.6 秒),最後一個和弦還在響就變黑、聲音被切掉。
    現在兩種匯出都留 EXPORT_TAIL.sec 秒:前面照常顯示讓尾音響著,EXPORT_TAIL.fadeAt 秒後才開始變黑,最後 audioFade 秒聲音跟著淡出(不會硬切) */
-const EXPORT_TAIL = { sec: 3.5, fadeAt: 1.6, audioFade: 1.2 };
-const END_FADE = { delay: EXPORT_TAIL.fadeAt, hold: 0.15, maxSec: 2.0, curve: 1.6 };
+// 2026-12 使用者:「尾音應該更長,不要收」——最後一個和弦照 FINAL_RING 響完,結尾留 7 秒,4.5 秒後才開始變黑,聲音只在最後 1.5 秒淡出(那時已經小很多)
+const EXPORT_TAIL = { sec: 7, fadeAt: 4.5, audioFade: 1.5 };
+const FINAL_RING = { sec: 12 };
+const END_FADE = { delay: EXPORT_TAIL.fadeAt, hold: 0.15, maxSec: 2.3, curve: 1.6 };
 function drawEndFade(ctx, cfg, afterEnd, tailSec){
   const span = Math.min(END_FADE.maxSec, tailSec - END_FADE.delay - END_FADE.hold);
   if (!(afterEnd > END_FADE.delay) || !(span > 0)) return;
