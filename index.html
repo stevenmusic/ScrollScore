@@ -4535,11 +4535,48 @@ function installCrossStaffArpeggio(){
 /* 和弦名稱的升降記號用 ♭ ♯(使用者反映 2026-10:「Bbm6、Bbmaj7 的降記號沒有正確顯示」——OSMD 預設寫成英文字母 b、#)。
    OSMD 內建這組符號(resetChordAccidentalTexts 第二個參數),換了之後 m7♭5 這類名稱也要重建一次才會跟著換 */
 function useMusicalChordAccidentals(R){
+  installChordAddNames();
   try {
     if (!R || !R.ChordAccidentalTexts || typeof R.resetChordAccidentalTexts !== "function") return;
     R.resetChordAccidentalTexts(R.ChordAccidentalTexts, true);
     if (R.ChordSymbolLabelTexts && typeof R.resetChordSymbolLabelTexts === "function") R.resetChordSymbolLabelTexts(R.ChordSymbolLabelTexts);
   } catch (e) {}
+}
+/* 加音和弦照一般寫法(使用者反映 2026-12:樂譜寫 Fadd9,網頁顯示 F(9))。MusicXML 的加音是 <degree-type>add</degree-type>,
+   OSMD 一律寫成括號 (9)——那是七和弦以上「延伸音」的寫法(C7(9)、Cmaj7(13))。三和弦(大、小、增、減、sus)上的加音改成:
+   大三/sus → add9(Fadd9、E♭sus2add9 少見照寫)、小/增/減 → m(add9);sus 加 7 → 7sus4(F7sus4,MuseScore 匯出成 sus4 + add 7)。
+   七和弦以上、有升降的加音(♭9、♯11)照 OSMD 原本的括號;只改顯示,播放/和聲分析讀原檔 */
+function installChordAddNames(){
+  const OS = window.opensheetmusicdisplay, C = OS && OS.ChordSymbolContainer, E = OS && OS.ChordSymbolEnum, D = OS && OS.ChordDegreeText;
+  if (!C || !E || !D || typeof C.calculateChordText !== "function" || C.calculateChordText.__ssAdd) return;
+  const orig = C.calculateChordText;
+  const triad = new Set([E.major, E.minor, E.augmented, E.diminished, E.suspendedsecond, E.suspendedfourth]);
+  const sus = new Set([E.suspendedsecond, E.suspendedfourth]);
+  const wrapped = function(t, e, i){
+    const s = orig.call(this, t, e, i);
+    try {
+      if (!t || t.NumeralText !== undefined || !triad.has(t.ChordKind)) return s;
+      const adds = (t.ChordDegrees || []).filter(d => d && d.text === D.add);
+      if (!adds.length) return s;
+      const accNone = OS.AccidentalEnum ? OS.AccidentalEnum.NONE : undefined;
+      const str = d => (d.alteration !== accNone && typeof t.getTextForAccidental === "function" ? t.getTextForAccidental(d.alteration) : "") + d.value;
+      const paren = "(" + adds.map(str).join(",") + ")";
+      const at = s.indexOf(paren);
+      if (at < 0) return s;   // 被 OSMD 的自訂和弦名稱吃掉了,照原本
+      const plain = adds.filter(d => d.alteration === accNone);
+      if (plain.length !== adds.length) return s;   // 有升降的加音照括號
+      let head = s.slice(0, at), rest = s.slice(at + paren.length), vals = plain.map(d => String(d.value));
+      if (sus.has(t.ChordKind) && vals.includes("7")) {
+        const lab = t.ChordKind === E.suspendedfourth ? "sus4" : "sus2";
+        if (head.endsWith(lab)) { head = head.slice(0, -lab.length) + "7" + lab; vals = vals.filter(v => v !== "7"); }
+      }
+      if (!vals.length) return head + rest;
+      const add = "add" + vals.join(",");
+      return head + (t.ChordKind === E.major || sus.has(t.ChordKind) ? add : "(" + add + ")") + rest;
+    } catch (err) { return s; }
+  };
+  wrapped.__ssAdd = true;
+  C.calculateChordText = wrapped;
 }
 /* Guitar Pro 的和弦名稱照原字顯示(numeral-root text),一樣把根音/低音後面的 b、# 與 b5/#9 這類換成 ♭ ♯ */
 function prettyChordName(name){
