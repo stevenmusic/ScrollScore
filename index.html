@@ -11094,6 +11094,48 @@ function popOpenFloor(hasMarks){
     if (w > 0) x.n.pvel = Math.max(8, Math.min(124, x.n.pvel * (1 + (k - 1) * w)));
   }
 }
+/* 小聲的地方不要太小(QUIET_FLOOR / popQuietFloor,使用者 2026-12:「改完後幫我確認小聲的地方不會太小」;只用在非古典,popOpenFloor 之後)
+   Pop1K7 慢歌 434 首(扣掉頭尾 4 小節):最輕的一小節平均力度比整首平均低 中位數 12.5、最輕的 5% 23.0;最後 3 小節實際音量(Σ 音量²)
+   比每小節中位數低 中位數 3.9、最輕的 5% 9.9dB。〈我以為我們會結婚〉第 24 小節(間奏)−27 力度、最後 3 小節 −11.3dB,都在最輕的 1~5%。
+   ① 每小節(最後 3 小節除外)平均力度不低於整首平均 − barGap,不夠的小節整小節抬(最多 ×maxMul,小節中點之間內插)
+   ② 最後 3 小節音量低於中位數 − endDb 時三小節一起乘同一倍數(漸弱形狀不變),前 2 小節線性接上。譜上有會改變大小的力度記號時照譜 */
+const QUIET_FLOOR = Object.assign({ on: true, barGap: 23, endBars: 3, endDb: 9.9, rampBars: 2, maxMul: 1.25, minBars: 16 }, window.QUIET_FLOOR_OVERRIDE || {});
+function popQuietFloor(hasMarks){
+  const X = QUIET_FLOOR;
+  if (!X.on || hasMarks || classicalProbInfo().p >= 0.5) return;
+  const bars = [];
+  for (const ev of events) {
+    const ps = ev.notes.filter(n => !n.drum && n.freq && n.pvel != null);
+    if (!ps.length) continue;
+    const i = ev.mIdx, pos = Math.max(0, Math.min(1, ev.barLen > 0 ? (ev.barPos || 0) / ev.barLen : 0));
+    (bars[i] = bars[i] || []).push(...ps.map(n => ({ n, pos })));
+  }
+  const nb = bars.length;
+  if (nb < X.minBars) return;
+  const all = bars.flat().filter(Boolean), M = all.reduce((s, x) => s + x.n.pvel, 0) / all.length;
+  const lg = new Array(nb).fill(0);
+  for (let b = 0; b < nb - X.endBars; b++) {
+    const it = bars[b]; if (!it || !it.length) continue;
+    const m = it.reduce((s, x) => s + x.n.pvel, 0) / it.length;
+    if (m < M - X.barGap) lg[b] = Math.log(Math.min(X.maxMul, (M - X.barGap) / m));
+  }
+  const en = b => { const it = bars[b]; if (!it || !it.length) return null; let e = 0; for (const x of it) { const g = pianoVelGain(x.n.pvel); e += g * g; } return 10 * Math.log10(e + 1e-12); };
+  const E = []; for (let b = 0; b < nb; b++) { const e = en(b); if (e != null) E.push(e); }
+  const med = E.slice().sort((a, b) => a - b)[Math.floor(E.length / 2)];
+  const endIdx = []; for (let b = nb - X.endBars; b < nb; b++) if (bars[b] && bars[b].length) endIdx.push(b);
+  let kEnd = 1;
+  if (endIdx.length) {
+    const endE = k => endIdx.reduce((s, b) => { let e = 0; for (const x of bars[b]) { const g = pianoVelGain(Math.min(124, x.n.pvel * k)); e += g * g; } return s + 10 * Math.log10(e + 1e-12); }, 0) / endIdx.length;
+    if (endE(1) < med - X.endDb) { let lo = 1, hi = X.maxMul; if (endE(hi) < med - X.endDb) kEnd = hi; else { for (let it = 0; it < 30; it++) { const mid = (lo + hi) / 2; if (endE(mid) < med - X.endDb) lo = mid; else hi = mid; } kEnd = hi; } }
+  }
+  if (!lg.some(v => v > 1e-4) && kEnd <= 1.0001) return;
+  const startEnd = nb - X.endBars;
+  bars.forEach((it, b) => { if (!it) return; for (const x of it) {
+    let l = b < startEnd ? Math.max(lg[b], barGlide(lg, b + x.pos, startEnd - 1)) : 0;   // 這一小節至少照自己的倍數(只內插會被前後小節拉回去)
+    if (kEnd > 1) { const xb = b + x.pos, w = xb >= startEnd ? 1 : Math.max(0, 1 - (startEnd - xb) / X.rampBars); l = Math.max(l, Math.log(kEnd) * w); }
+    if (l > 1e-4) x.n.pvel = Math.max(8, Math.min(124, x.n.pvel * Math.exp(l)));
+  } });
+}
 function popRepeatFloor(){
   const X = SECTION_REPEAT;
   if (!X || classicalProbInfo().p >= 0.5 || !scoreSections.length) return;
@@ -12080,6 +12122,7 @@ function computePianoDynamics(){
   popSectionJoin();         // 非古典:往下一段漸強時,下一段開頭不低於前一段結尾(SECTION_RISE;放在各項校正之後,結果才不會被後面的步驟改掉)
   popRepeatFloor();         // 非古典:後面的副歌不比前面的小聲(SECTION_REPEAT;放在 popSectionJoin 之後,跟它補過的副歌開頭比)
   if (pop) popOpenFloor(popMarks);   // 非古典:開頭 8 小節不比整首平均輕超過 12(OPEN_FLOOR,照真人翻彈最輕的 10%)
+  if (pop) popQuietFloor(popMarks);  // 非古典:每小節不比整首平均輕超過 23、最後 3 小節音量不低於中位數 −9.9dB(QUIET_FLOOR,照真人翻彈最輕的 5%)
   if (pop) popAccompSteady();   // 非古典:伴奏和弦不比附近的伴奏和弦突然大聲(ACC_STEADY;放在所有起伏、亂數、漸強之後、重音之前)
   if (pop) popBassTame();   // 非古典:低音不要突然太大聲(BASS_TAME:照 Pop1K7 真人,八度下面不比上面重、弱拍低音只收比九成真人還突出的)
   if (pop) popLoudGlide();  // 非古典:下一小節明顯比較大聲(織度變密)時提早漸強,每小節音量最多差 LOUD_GLIDE.rateDb(只往上補)
