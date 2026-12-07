@@ -2041,6 +2041,7 @@ function metronomeUnitLabel(beatUnit, dotCount){
 let scoreDynMarks = [], scoreWedges = []; // 力度記號與髮夾(記譜位置),鼓的整首力度用
 let scoreDynOffsets = [];
 let scoreChokeTimes = [];   // 鼓譜的止音文字(Mute / Choke…)位置(記譜位置),見 markDrumChokes   // una corda 等整段力度偏移 {start, end, delta}(記譜位置)
+let scoreSectionsMarked = [];   // 譜上寫的段落記號(scoreSections 沒有記號時改成自動判斷的,見 inferScoreSections)
 let scoreSections = [];     // 段落 {t: 記譜位置, kind}(sectionKind;非古典的段落力度用,見 PIANO_SECTION_MUL)
 let scoreFermataWords = [];   // 延長的文字 {t: 記譜位置, len}(見 FERMATA)
 let scoreTempoSpans = [];   // rit./rall./accel. 的範圍 {start, end, hold, kind, target}(resolveTempoWordSpans,一定照做的速度曲線)
@@ -2574,7 +2575,7 @@ async function loadScoreFile(file){
     scoreSwingMarks = (parsed.swingMarks || []).sort((a, b) => a.t - b.t);
     scoreTempoSpans = parsed.tempoSpans || [];
     scoreFermataWords = parsed.fermataWords || [];
-    scoreSections = (parsed.sections || []).map(x => ({ t: x.t, kind: sectionKind(x.text) })).filter(x => x.kind).sort((a, b) => a.t - b.t);
+    scoreSectionsMarked = scoreSections = (parsed.sections || []).map(x => ({ t: x.t, kind: sectionKind(x.text) })).filter(x => x.kind).sort((a, b) => a.t - b.t);
     scoreWedges = parsed.wedges || [];
     scoreDynOffsets = parsed.dynOffsets || [];
     scoreChokeTimes = parsed.chokeTimes || [];
@@ -6628,6 +6629,7 @@ function buildTimeline(){
   buildMeasurePixels();
   buildTempoMap();
   buildSwingSegs();
+  scoreSections = scoreSectionsMarked.length ? scoreSectionsMarked : inferScoreSections();   // 沒有段落記號的流行譜:從重複的段落自動判斷(SECTION_AUTO)
   buildRubatoMap();
 }
 
@@ -9981,6 +9983,132 @@ const PIANO_SECTION_MUL = { intro: 0.71, verse: 0.78, prechorus: [0.86, 0.98], c
    副歌反覆回主歌,以前結尾照樂譜順序往下一段(例如橋段)銜接。這裡照 events 的演奏順序切段:記譜位置落在哪個段落記號後面就算哪段,
    段落換了才開新的一段(同一段反覆回自己的開頭仍算同一段,導歌的漸強照樣一路推上去) */
 let perfSectionsCache = null;
+/* 沒有段落記號的流行譜:從重複的段落自動判斷(SECTION_AUTO / inferScoreSections,使用者 2026-12:〈我以為我們會結婚〉「不要加上段落或是力度記號,
+   但照你說的設計」——主歌輕、副歌一次比一次大、最後副歌先收再放、尾奏收掉)。只用在非古典、譜上完全沒有段落記號、演奏順序跟記譜一樣(沒有反覆記號跳轉)。
+   ① 每小節的指紋:右手每個起音最高的音(位置 + 音高)與和弦記號(位置 + 根音;重複時常換和弦色彩,不比性質);兩小節相似度 = 一樣的比例(旋律、和弦各半)
+   ② 副歌 = 次數 × 長度最多的 minLen~maxLen 小節重複段落(每 4 小節容許一小節變奏;一樣多時取比較長的;次數 × 長度差不多〔≥ 0.75〕
+      而且織度明顯比較高〔≥ iGap〕的才換),
+      連續出現的併成一段,每次出現都一起往前後延伸到不像為止;至少要出現在兩個地方、而且織度高於整首平均
+   ③ 導歌 = 兩次副歌前面各有一段互相一樣(≥ preMin 小節)、離副歌 ≤ preGap 小節的材料,從那裡到副歌開頭(最多 preMax 小節;
+      主歌整段也一樣時一樣的部分很長,分不出導歌從哪裡開始,就都算主歌)
+   ④ 前奏/尾奏:最後一次副歌之後(≤ outroMax 小節)= 尾奏;開頭 ≤ introMax 小節跟結尾一樣 = 前奏
+   ⑤ 第一次副歌前面要有至少 minVerse 小節主歌,而且副歌旋律平均不比主歌低 melDrop 半音以上,不然不判斷(AABA、一開始就是副歌的歌)
+   ⑥ 其他:第一次副歌前 = 主歌;兩次副歌中間跟主歌一樣 = 主歌,≤ interMax 小節而且接的不是副歌 = 間奏,直接接副歌 = 橋段
+   判斷出來的段落跟譜上寫的段落記號走同一套規則(段落倍率、漸強進副歌、後面的副歌不比前面小聲、先收再放的副歌 SECTION_DROP…) */
+const SECTION_AUTO = Object.assign({ on: true, sim: 0.6, minLen: 4, maxLen: 8, near: 0.75, iGap: 0.4, minVerse: 4, melDrop: 1, preMin: 2, preGap: 3, preMax: 6, introMax: 4, outroMax: 8, interMax: 4 }, window.SECTION_AUTO_OVERRIDE || {});
+function inferScoreSections(){
+  const X = SECTION_AUTO;
+  try {
+    if (!X.on || isDrumScore || !events.length || classicalProbInfo().p >= 0.5) return [];
+    if (events.some(ev => ev.srcT != null && Math.abs(ev.srcT - ev.tWhole) > 1e-6)) return [];   // 有反覆跳轉:記譜位置跟演奏位置對不上,不判斷
+    const bars = [];
+    for (const ev of events) {
+      let b = bars[bars.length - 1];
+      if (!b || b.m !== ev.mIdx) { b = { m: ev.mIdx, t0: ev.tWhole - (ev.barPos > 0 ? ev.barPos : 0), len: ev.barLen > 0 ? ev.barLen : 1, mel: new Map(), ch: new Set(), n: 0, on: 0, top: 0 }; bars.push(b); }
+      const ps = ev.notes.filter(n => !n.drum && n.freq);
+      if (!ps.length) continue;
+      const rh = ps.filter(n => (n.staff || 1) === 1), pool = rh.length ? rh : ps;
+      b.n += ps.length; b.on++; b.top += Math.max(...pool.map(n => freqToMidi(n.freq)));
+      if (rh.length) b.mel.set(Math.round((ev.tWhole - b.t0) * 48), Math.round(Math.max(...rh.map(n => freqToMidi(n.freq)))));
+    }
+    const N = bars.length;
+    if (N < 12) return [];
+    for (const c of (scoreHarmony && scoreHarmony.chords) || []) {
+      const b = bars.find(x => x.t0 <= c.t + 1e-6 && c.t < x.t0 + x.len - 1e-6);
+      if (b) b.ch.add(Math.round((c.t - b.t0) * 48) + ":" + c.root);   // 只比根音:同一段重複時常換和弦色彩(B♭ ↔ B♭add9、Gm7 ↔ Gm9)
+    }
+    const memo = new Map();
+    const sim = (i, j) => {
+      if (i < 0 || j < 0 || i >= N || j >= N) return 0;
+      const key = i * 4096 + j; if (memo.has(key)) return memo.get(key);
+      const A = bars[i], B = bars[j]; let r = 0;
+      if (Math.abs(A.len - B.len) < 1e-6) {
+        const parts = [];
+        if (A.mel.size || B.mel.size) { let k = 0; for (const [q, v] of A.mel) if (B.mel.get(q) === v) k++; parts.push(k / Math.max(A.mel.size, B.mel.size)); }
+        if (A.ch.size || B.ch.size) { let k = 0; for (const q of A.ch) if (B.ch.has(q)) k++; parts.push(k / Math.max(A.ch.size, B.ch.size)); }
+        r = parts.length ? parts.reduce((a, x) => a + x, 0) / parts.length : 0;
+      }
+      memo.set(key, r); return r;
+    };
+    // 每小節織度(跟 sectionTexture 同一組特徵)
+    const on = bars.map(b => b.on > 0), feats = bars.map(b => [b.n / b.len, b.on ? b.n / b.on : 0, b.on ? b.top / b.on : 0]);
+    const z = [0, 1, 2].map(j => { const col = feats.filter((f, i) => on[i]).map(f => f[j]); const m = col.reduce((a, x) => a + x, 0) / Math.max(1, col.length);
+      const sd = Math.sqrt(col.reduce((a, x) => a + (x - m) * (x - m), 0) / Math.max(1, col.length)) || 1; return feats.map(f => (f[j] - m) / sd); });
+    const inten = bars.map((b, i) => on[i] ? SECTION_TEX.w.reduce((a, w, j) => a + w * z[j][i], 0) : -2);
+    const meanI = (a, L) => { let s2 = 0; for (let k = 0; k < L; k++) s2 += inten[a + k]; return s2 / L; };
+    const blockMatch = (i, j, L) => { let miss = 0; const mx = Math.max(1, Math.floor(L / 4)); for (let k = 0; k < L; k++) { const v = sim(i + k, j + k); if (v < X.sim) { if (v < X.sim * 0.5 || ++miss > mx) return false; } } return true; };   // 每 4 小節可以有一小節變奏(還要有一半像)
+    const cands = [];
+    for (let L = X.maxLen; L >= X.minLen; L--) for (let i = 0; i + L <= N; i++) {
+      const occ = [i];
+      for (let j = i + L; j + L <= N; j++) if (j >= occ[occ.length - 1] + L && blockMatch(i, j, L)) occ.push(j);
+      if (occ.length >= 2) cands.push({ L, occ, score: occ.length * L, I: occ.reduce((a, o) => a + meanI(o, L), 0) / occ.length });
+    }
+    if (!cands.length) return [];
+    let top = 0; for (const c of cands) if (c.score > top) top = c.score;
+    // 次數 × 長度最多的那個(一樣多取比較長的);分數差不多(≥ near)的候選裡,織度明顯比它高(≥ X.iGap)的才換(避免把重複兩次的主歌當成副歌)
+    cands.sort((a, b) => (b.score - a.score) || (b.L - a.L) || (b.I - a.I));
+    const pool = cands.filter(c => c.score >= X.near * top);
+    let best = cands[0];
+    for (const c of pool) if (c.I > best.I + X.iGap) best = c;
+    // 連續出現的併成一段
+    let inst = [];
+    for (const o of best.occ) { const last = inst[inst.length - 1]; if (last && o <= last.e) last.e = Math.max(last.e, o + best.L); else inst.push({ s: o, e: o + best.L }); }
+    if (inst.length < 2) return [];
+    // 每次出現一起往後、往前延伸(每一次都還像第一次才延伸)
+    const ref = inst[0];
+    for (let guard = 0; guard < 16; guard++) {
+      const ok = ref.e < inst[1].s && inst.every((c, k) => c.e < N && (k + 1 >= inst.length || c.e < inst[k + 1].s) && (k === 0 || sim(ref.e, c.e) >= X.sim));
+      if (!ok) break; inst.forEach(c => c.e++);
+    }
+    for (let guard = 0; guard < 16; guard++) {
+      const ok = inst.every((c, k) => c.s > 0 && (k === 0 || c.s - 1 >= inst[k - 1].e) && (k === 0 || sim(ref.s - 1, c.s - 1) >= X.sim));
+      if (!ok) break; inst.forEach(c => c.s--);
+    }
+    const lab = new Array(N).fill(null);
+    for (const c of inst) for (let i = c.s; i < c.e; i++) lab[i] = "chorus";
+    // 導歌
+    const regionBefore = k => ({ a: k ? inst[k - 1].e : 0, b: inst[k].s });
+    for (let kb = 1; kb < inst.length; kb++) for (let ka = 0; ka < kb; ka++) {
+      const Ra = regionBefore(ka), Rb = regionBefore(kb); let pick = null;
+      for (let x = Rb.a; x < Rb.b; x++) for (let u = Ra.a; u < Ra.b; u++) {
+        if (x > Rb.a && u > Ra.a && sim(u - 1, x - 1) >= X.sim) continue;   // 只看一樣的段落從哪裡開始(往前已經不一樣的位置)
+        let r = 0; while (x + r < Rb.b && u + r < Ra.b && sim(u + r, x + r) >= X.sim) r++;
+        if (r >= X.preMin && Rb.b - (x + r) <= X.preGap && Ra.b - (u + r) <= X.preGap && Rb.b - x <= X.preMax && Ra.b - u <= X.preMax && (!pick || r > pick.r)) pick = { x, u, r };
+      }
+      if (pick) { for (let i = pick.x; i < Rb.b; i++) if (!lab[i]) lab[i] = "prechorus"; for (let i = pick.u; i < Ra.b; i++) if (!lab[i]) lab[i] = "prechorus"; }
+    }
+    // 尾奏、前奏
+    const lastE = inst[inst.length - 1].e;
+    if (lastE < N && N - lastE <= X.outroMax) for (let i = lastE; i < N; i++) lab[i] = "outro";
+    for (let k = Math.min(X.introMax, inst[0].s); k >= 1; k--) {
+      let ok = true; for (let i = 0; i < k; i++) if (lab[i] || sim(i, N - k + i) < X.sim) { ok = false; break; }
+      if (ok) { for (let i = 0; i < k; i++) lab[i] = "intro"; break; }
+    }
+    // 其他
+    // 第一次副歌前面要有主歌(扣掉前奏、導歌至少 minVerse 小節),副歌旋律不比主歌低(AABA 這種一開始就是重複段落的歌不判斷)
+    const vb = []; for (let i = 0; i < inst[0].s; i++) if (!lab[i]) vb.push(i);
+    if (vb.length < X.minVerse) return [];
+    const melAvg = idx => { let s2 = 0, k = 0; for (const i of idx) for (const v of bars[i].mel.values()) { s2 += v; k++; } return k ? s2 / k : null; };
+    const cb = []; for (const c of inst) for (let i = c.s; i < c.e; i++) cb.push(i);
+    const mv = melAvg(vb), mc = melAvg(cb);
+    if (mv != null && mc != null && mc < mv - X.melDrop) return [];
+    for (let i = 0; i < inst[0].s; i++) if (!lab[i]) lab[i] = "verse";
+    const verseBars = lab.map((l, i) => l === "verse" ? i : -1).filter(i => i >= 0);
+    for (let i = inst[0].s; i < N; ) {
+      if (lab[i]) { i++; continue; }
+      let j = i; while (j < N && !lab[j]) j++;
+      let vm = 0; for (let x = i; x < j; x++) if (verseBars.some(v => sim(v, x) >= X.sim)) vm++;
+      const nextK = j < N ? lab[j] : null;
+      const kind = vm >= Math.min(2, j - i) ? "verse" : (j - i <= X.interMax && nextK !== "chorus") ? "interlude" : nextK === "chorus" ? "bridge" : j - i <= X.interMax ? "interlude" : "verse";
+      for (let x = i; x < j; x++) lab[x] = kind;
+      i = j;
+    }
+    const out = [];
+    for (let i = 0; i < N; i++) if (i === 0 || lab[i] !== lab[i - 1]) out.push({ t: bars[i].t0, kind: lab[i], auto: true });
+    console.log("自動段落:" + out.map(x => x.kind + "@" + (bars.findIndex(b => Math.abs(b.t0 - x.t) < 1e-6) + 1)).join(" "));
+    return out.filter(x => x.kind);
+  } catch (e) { console.warn("自動段落判斷失敗", e); return []; }
+}
 function perfSections(){
   if (perfSectionsCache && perfSectionsCache.events === events && perfSectionsCache.src === scoreSections) return perfSectionsCache.segs;
   const S = classicalProbInfo().p < 0.5 ? scoreSections.filter(x => x.kind !== "fine") : scoreSections, segs = [];
@@ -10005,16 +10133,45 @@ function perfSections(){
    跟副歌一樣密 → 接近副歌。只往上不往下。reach 0.9 → 0.7(2026-10 力度規則整理:段落倍率不再被小節校正壓一半,
    而且織度也算進高潮倍率的能量,0.9 時〈甲乙丙丁〉間奏旋律 86.6 跟副歌 86.5 一樣大;0.7 → 間奏 83.3,介於主歌 60.2 與副歌 87.2 之間、接近副歌) */
 const SECTION_TEX = { kinds: { intro: 1, interlude: 1, solo: 1, outro: 1 }, reach: 0.7, minGap: 0.3, w: [0.45, 0.25, 0.45] };
+/* 先收再放的副歌(SECTION_DROP / sectionDrops,使用者 2026-12:〈我以為我們會結婚〉最後一次副歌第 44~46 小節左手只剩中音區的雙音,「44 先收再放就很好」):
+   同一種段落(副歌)出現好幾次時,某一次開頭幾小節的伴奏(第 2 譜表以下)比「其他每一次同一個位置」都薄——起音數 ≤ accFrac 倍,
+   或最低音高 lowGap 半音以上(低音不見了)——= 編曲刻意收起來(只看右手旋律的話,旋律一樣、看不出來)。
+   這幾小節的段落倍率從 主歌 + (副歌 − 主歌) × start 開始,到織度回來之後 1 小節 smoothstep 回到副歌的大小;
+   「後面的副歌不比前面小聲」(popRepeatFloor)不補這幾小節。最多半段。看樂譜結構,不看段落名稱以外的東西;譜上寫的與自動判斷的段落都用 */
+const SECTION_DROP = Object.assign({ kinds: { chorus: 1 }, accFrac: 0.5, lowGap: 7, start: 0.3, rampBars: 1 }, window.SECTION_DROP_OVERRIDE || {});
+function sectionDrops(segs, B){
+  for (const g of segs) g.drop = null;
+  if (!B.some(b => b.accOn > 0)) return;   // 只有一個譜表:分不出伴奏,不判斷
+  const X = SECTION_DROP;
+  // 這一小節的伴奏(第 2 譜表以下)比另一次同一個位置薄:起音數 ≤ accFrac 倍,或最低音高 lowGap 半音以上(低音不見了)
+  const thin = (a, o) => a.len === o.len && o.accOn > 0 && (a.accOn <= X.accFrac * o.accOn || (a.low != null && o.low != null && a.low >= o.low + X.lowGap));
+  for (const kind of Object.keys(X.kinds)) {
+    const occ = segs.map((g, i) => i).filter(i => segs[i].kind === kind);
+    if (occ.length < 2) continue;
+    const barsOf = i => B.filter(b => b.seg === i);
+    for (const i of occ) {
+      const mine = barsOf(i); let r = 0;
+      while (r < mine.length && r < mine.length / 2) {
+        const others = occ.filter(q => q !== i).map(q => barsOf(q)[r]).filter(Boolean);
+        if (!others.length || !others.every(o => thin(mine[r], o))) break;
+        r++;
+      }
+      if (r >= 1 && r < mine.length) segs[i].drop = { end: mine[r].t0, ramp: mine[r].t0 + X.rampBars * mine[r].len };
+    }
+  }
+}
 function sectionTexture(segs){
   for (const g of segs) g.tex = null;
   const bars = []; let cur = null, lastM = null, segI = 0;
   for (const ev of events) {
     while (segI + 1 < segs.length && segs[segI + 1].t <= ev.tWhole + 1e-6) segI++;
-    if (!cur || ev.mIdx !== lastM || cur.seg !== segI) { cur = { seg: segI, n: 0, on: 0, top: 0, len: ev.barLen > 0 ? ev.barLen : 1 }; bars.push(cur); }
+    if (!cur || ev.mIdx !== lastM || cur.seg !== segI) { cur = { seg: segI, n: 0, on: 0, top: 0, len: ev.barLen > 0 ? ev.barLen : 1, t0: ev.tWhole - (ev.barPos > 0 ? ev.barPos : 0), accOn: 0, low: null }; bars.push(cur); }
     lastM = ev.mIdx;
     const ps = ev.notes.filter(n => !n.drum && n.freq);
     if (!ps.length) continue;
     cur.n += ps.length; cur.on++; cur.top += Math.max(...ps.map(n => freqToMidi(n.freq)));
+    const acc = ps.filter(n => (n.staff || 1) >= 2);
+    if (acc.length) { cur.accOn++; const lo = Math.min(...acc.map(n => freqToMidi(n.freq))); if (cur.low == null || lo < cur.low) cur.low = lo; }
   }
   const B = bars.filter(b => b.on > 0);
   if (B.length < 4) return;
@@ -10024,6 +10181,7 @@ function sectionTexture(segs){
   const inten = B.map((b, i) => SECTION_TEX.w.reduce((a, w, j) => a + w * z[j][i], 0));
   const segI2 = segs.map(() => []);
   B.forEach((b, i) => segI2[b.seg].push(inten[i]));
+  sectionDrops(segs, B);
   const avg = a => a.length ? a.reduce((p, x) => p + x, 0) / a.length : null;
   const kindMean = k => avg(segs.flatMap((g, i) => g.kind === k ? segI2[i] : []));
   const lo = kindMean("verse"), hi = kindMean("chorus");
@@ -10054,6 +10212,12 @@ function pianoSectionOffset(t, beatLen, table, barLen){
 }
 /* 第 k 段在位置 x 自己的段落倍率(不含段落之間的銜接) */
 function sectionMulVal(G, k, x, T){
+  const v1 = sectionMulVal0(G, k, x, T), D = G[k].drop;
+  if (!D || x >= D.ramp - 1e-9 || typeof T.verse !== "number" || typeof T.chorus !== "number" || !(v1 > T.verse)) return v1;
+  const v0 = T.verse + (T.chorus - T.verse) * SECTION_DROP.start, y = Math.max(0, Math.min(1, (x - G[k].t) / Math.max(1e-6, D.ramp - G[k].t)));
+  return v0 + (v1 - v0) * y * y * (3 - 2 * y);   // 先收再放(SECTION_DROP)
+}
+function sectionMulVal0(G, k, x, T){
   let v = G[k].kind ? T[G[k].kind] : null;
   // 前奏/間奏/獨奏/尾奏依織度往副歌的大小內插(SECTION_TEX)
   if (v != null && !Array.isArray(v) && SECTION_TEX.kinds[G[k].kind] && G[k].tex != null && typeof T.chorus === "number" && T.chorus > v) {
@@ -10903,6 +11067,7 @@ function popRepeatFloor(){
       const f = B.map((b, j) => {
         const v = barLevel(b), r = ref[j];
         if (v == null || !r || !(v > 0) || r.v <= v + 0.5) return 1;
+        if (G[i].drop && b.t0 < G[i].drop.ramp - 1e-6) return 1;   // 先收再放的那幾小節(SECTION_DROP):編曲刻意收起來,不補
         if (barLvl(b) < r.l - X.markDrop) return 1;   // 譜上寫了這次比較小聲
         return Math.min(X.maxLift, r.v / v);
       });
