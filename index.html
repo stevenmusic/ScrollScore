@@ -11683,6 +11683,27 @@ function popChordSpread(multiStaff){
     }
   }
 }
+/* 低音照拍子(POP_BASS_TIME,使用者 2026-12:〈我以為我們會結婚〉第 28 小節左手 G♭1-G♭2 八度「聽起來沒有在拍子上」;只用在非古典,
+   在所有時間偏移〔力度先後、兩手漂移、POP_SPREAD、律動、斷奏串〕之後):低音是拍子的基準,但幾層偏移同方向疊起來,
+   伴奏手的低音八度比同時的旋律晚 37ms(力度先後 5 + 兩手漂移 + POP_SPREAD 伴奏晚 6±6〔最多 25〕),切分的低音尤其聽得出來。
+   現在同一個起音有旋律時,另一隻手如果有 below 以下的低音,而且比旋律晚超過 maxLag,整隻手一起往前移到剛好 maxLag
+   (手內和弦的先後不變);比旋律早的、沒有旋律的起音、琶音不動 */
+const POP_BASS_TIME = Object.assign({ on: true, below: 48, maxLag: 0.012 }, window.POP_BASS_TIME_OVERRIDE || {});
+function popBassOnTime(multiStaff){
+  const P = POP_BASS_TIME; if (!P.on || !multiStaff) return;
+  const tr = transposeSemitones || 0;
+  for (const ev of events) {
+    const ns = ev.notes.filter(n => !n.drum && n.freq && n.pdt != null && n.rollIndex == null);
+    const mel = ns.filter(n => n.pmel); if (!mel.length) continue;
+    const mh = mel[0].staff || 1, melT = Math.min(...mel.map(n => n.pdt));
+    const byH = {}; for (const n of ns) { const h = n.staff || 1; if (h !== mh) (byH[h] = byH[h] || []).push(n); }
+    for (const h in byH) {
+      const bass = byH[h].filter(n => freqToMidi(n.freq) - tr < P.below); if (!bass.length) continue;
+      const over = Math.max(...bass.map(n => n.pdt)) - melT - P.maxLag;
+      if (over > 0) for (const n of byH[h]) n.pdt -= over;
+    }
+  }
+}
 function pianoVelocityAsync(multiStaff){
   // 非古典(2026-10,使用者:「連續的十六分音符聽起來不平均」):一隻手正在彈等距的快速單音音型(前後兩個起音等距、間隔 ≤ 半拍)時,
   // 這隻手的音不因為「另一隻手同時有比較大聲的音」而晚(以前那一下會晚 3~30ms,同一串十六分音符裡忽早忽晚);
@@ -12134,6 +12155,7 @@ function computePianoDynamics(){
   if (pop) popChordSpread(multiStaff);
   if (pop) popGroove();
   if (pop) popStaccatoRun(multiStaff);
+  if (pop) popBassOnTime(multiStaff);
   for (const x of pn) delete x.n._v0, delete x.n._accDb, delete x.n._momDb, delete x.n._role, delete x.n._secF, delete x.n._lvl;
 }
 
