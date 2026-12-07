@@ -11070,6 +11070,30 @@ function popBuildRise(){
   // 整小節同一個倍率(不在小節之間內插:相鄰兩小節原本大小不同,內插倍率會讓補上去的小節又掉回去;目標本來就只往上,換小節不會往下跳)
   bars.forEach((B, i) => { if (Math.abs(lg[i]) > 1e-4) for (const { n } of B.items) n.pvel = Math.max(8, Math.min(124, n.pvel * Math.exp(lg[i]))); });
 }
+/* 開頭不要太輕(OPEN_FLOOR / popOpenFloor,使用者 2026-12:〈我以為我們會結婚〉「開頭會不會太小聲?」;只用在非古典)
+   Pop1K7 慢歌真人翻彈 434 首:開頭 8 小節平均力度比整首平均低 中位數 5.0、最輕的 10% 低 12.2。這首(自動判斷段落後,前奏/主歌套段落倍率 + 每小節模型)
+   低 15.5,比 95% 的真人還輕。現在開頭 bars 小節平均低於整首平均 − gap 時,這幾小節整段乘同一個倍數抬到剛好 −gap(最多 ×maxMul),
+   之後 fadeBars 小節照小節位置線性退回 1(段落內的起伏、前奏 < 主歌的對比都不變)。譜上有會改變大小的力度記號時照譜,不動。 */
+const OPEN_FLOOR = Object.assign({ on: true, bars: 8, gap: 12, fadeBars: 4, maxMul: 1.25, minBars: 16 }, window.OPEN_FLOOR_OVERRIDE || {});
+function popOpenFloor(hasMarks){
+  const X = OPEN_FLOOR;
+  if (!X.on || hasMarks || classicalProbInfo().p >= 0.5) return;
+  const items = [];
+  for (const ev of events) for (const n of ev.notes) if (!n.drum && n.freq && n.pvel != null) items.push({ n, b: ev.mIdx + Math.max(0, Math.min(1, ev.barLen > 0 ? (ev.barPos || 0) / ev.barLen : 0)) });
+  if (!items.length) return;
+  const nb = Math.max(...items.map(x => Math.floor(x.b))) + 1;
+  if (nb < X.minBars) return;
+  const mean = a => a.reduce((s, x) => s + x.n.pvel, 0) / a.length;
+  const head = items.filter(x => x.b < X.bars);
+  if (head.length < 8) return;
+  const M = mean(items), H = mean(head);
+  if (H >= M - X.gap) return;
+  const k = Math.min(X.maxMul, (M - X.gap) / Math.max(1, H));
+  for (const x of items) {
+    const w = x.b < X.bars ? 1 : Math.max(0, 1 - (x.b - X.bars) / X.fadeBars);
+    if (w > 0) x.n.pvel = Math.max(8, Math.min(124, x.n.pvel * (1 + (k - 1) * w)));
+  }
+}
 function popRepeatFloor(){
   const X = SECTION_REPEAT;
   if (!X || classicalProbInfo().p >= 0.5 || !scoreSections.length) return;
@@ -12055,6 +12079,7 @@ function computePianoDynamics(){
   if (pop) popBuildRise();  // 非古典:導歌(往副歌推的段落)每小節只往上,過門/低音區的小節不掉一截(BUILD_RISE;放在段落銜接之前,副歌開頭照樣不低於導歌結尾)
   popSectionJoin();         // 非古典:往下一段漸強時,下一段開頭不低於前一段結尾(SECTION_RISE;放在各項校正之後,結果才不會被後面的步驟改掉)
   popRepeatFloor();         // 非古典:後面的副歌不比前面的小聲(SECTION_REPEAT;放在 popSectionJoin 之後,跟它補過的副歌開頭比)
+  if (pop) popOpenFloor(popMarks);   // 非古典:開頭 8 小節不比整首平均輕超過 12(OPEN_FLOOR,照真人翻彈最輕的 10%)
   if (pop) popAccompSteady();   // 非古典:伴奏和弦不比附近的伴奏和弦突然大聲(ACC_STEADY;放在所有起伏、亂數、漸強之後、重音之前)
   if (pop) popBassTame();   // 非古典:低音不要突然太大聲(BASS_TAME:照 Pop1K7 真人,八度下面不比上面重、弱拍低音只收比九成真人還突出的)
   if (pop) popLoudGlide();  // 非古典:下一小節明顯比較大聲(織度變密)時提早漸強,每小節音量最多差 LOUD_GLIDE.rateDb(只往上補)
