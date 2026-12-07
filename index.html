@@ -10738,6 +10738,54 @@ function popAccompSteady(){
     for (const n of g.ns) n.pvel = Math.max(8, Math.min(124, n.pvel + fix));
   });
 }
+/* 低音不要突然太大聲(BASS_TAME / popBassTame,2026-12 使用者:〈欲落未落〉「有某一些低音聽起來太大聲」;非古典):
+   低音的力度平均比旋律小約 12,問題在三個局部的地方,各一條規則(都看樂譜結構,用原調音高,移調不改):
+   A 很低的音越低越輕:左手(第 2 譜表以後)不是旋律的音在 deepFrom(G2)以下,每低一個半音 −deepPer,最多 −deepMax。
+     同樣力度下 C2 以下的弦能量大很多、踩著踏板響好幾秒,真人彈到最低的音域自然放輕(第 41 小節 F1 81、第 28 小節 F♯1 73)
+   B 左手八度上重下輕:最低音上面八度也有左手的音時,下面那個不超過上面 − octGap(Pop1K7 真人左手八度上比下大 1.2;
+     以前常是下面重或一樣,同一個低音兩份能量,重的在最粗的弦上)
+   C 弱拍的低音不蓋過前面重拍的低音:不在小節第一拍(偶數拍子含小節中間)的最低音,不超過同一小節前面最近一個重拍最低音 + weakOver
+     (第 17 小節第 4 拍經過低音 F2 69 > 第一拍 G2 65、第 27 小節切分的重複 E♭2 67 > 54);最多收 weakMaxCut,上面的八度一起收。
+     比的時候扣掉譜上力度記號(_lvl);譜上寫重音的照譜;重拍沒有左手的音就不比。重音在後面才加。window.BASS_TAME_OVERRIDE 可改 */
+const BASS_TAME = Object.assign({ on: true, deepFrom: 43, deepPer: 0.5, deepMax: 6, octGap: 1, weakOver: 2, weakMaxCut: 8 }, window.BASS_TAME_OVERRIDE || {});
+function popBassTame(){
+  const X = BASS_TAME;
+  if (!X.on || classicalProbInfo().p >= 0.5) return;
+  const om = n => Math.round(freqToMidi(n.freq)) - transposeSemitones;
+  const acc = n => !!(n.artic && (n.artic.accent || n.artic.strongAccent));
+  const rows = [];   // 每個事件左手的最低音
+  for (const ev of events) {
+    const lh = ev.notes.filter(n => !n.drum && n.freq && n.pvel != null && (n.staff || 1) >= 2 && !n.pmel);
+    if (!lh.length) continue;
+    // A
+    for (const n of lh) {
+      const d = X.deepFrom - om(n);
+      if (d > 0) n.pvel = Math.max(8, n.pvel - Math.min(X.deepMax, d * X.deepPer));
+    }
+    let b = lh[0];
+    for (const n of lh) if (om(n) < om(b)) b = n;
+    // B
+    const up = lh.find(n => om(n) === om(b) + 12);
+    if (up && b.pvel > up.pvel - X.octGap) b.pvel = Math.max(8, up.pvel - X.octGap);
+    rows.push({ ev, b, up });
+  }
+  // C
+  let ref = null;   // { bar, v }
+  for (const r of rows) {
+    const ev = r.ev, bl = ev.barLen > 0 ? ev.barLen : 1, bt = ev.beatLen > 0 ? ev.beatLen : 0.25;
+    if (ev.barPos == null) { ref = null; continue; }
+    const bar = ev.mIdx, pos = ev.barPos;
+    const nb = Math.round(bl / bt), strong = pos < 1e-6 || (nb % 2 === 0 && nb >= 2 && Math.abs(pos - bl / 2) < 1e-6);
+    const v = r.b.pvel - (r.b._lvl || 0);
+    if (strong) { ref = { bar, v }; continue; }
+    if (!ref || ref.bar !== bar || acc(r.b) || (r.up && acc(r.up))) continue;
+    const over = v - (ref.v + X.weakOver);
+    if (over <= 0) continue;
+    const cut = Math.min(X.weakMaxCut, over);
+    r.b.pvel = Math.max(8, r.b.pvel - cut);
+    if (r.up) r.up.pvel = Math.max(8, r.up.pvel - cut);
+  }
+}
 /* 音量照織度逐漸過渡(LOUD_GLIDE / popLoudGlide,2026-12 使用者:〈欲落未落〉第 27→28、34→35 小節「為什麼音量不是逐漸過渡」;非古典):
    BAR_GLIDE 只把每小節的「力度」連成曲線,但音量還跟音符多寡有關——下一小節低音八度、音符一下變密時,力度差不多也會大聲一截
    (第 27→28 小節合成後 −15.1 → −11.9 LUFS)。每小節估音量 = 10·log10(Σ pianoVelGain(力度)² ÷ 小節長度),
@@ -11758,6 +11806,7 @@ function computePianoDynamics(){
   popSectionJoin();         // 非古典:往下一段漸強時,下一段開頭不低於前一段結尾(SECTION_RISE;放在各項校正之後,結果才不會被後面的步驟改掉)
   popRepeatFloor();         // 非古典:後面的副歌不比前面的小聲(SECTION_REPEAT;放在 popSectionJoin 之後,跟它補過的副歌開頭比)
   if (pop) popAccompSteady();   // 非古典:伴奏和弦不比附近的伴奏和弦突然大聲(ACC_STEADY;放在所有起伏、亂數、漸強之後、重音之前)
+  if (pop) popBassTame();   // 非古典:低音不要突然太大聲(BASS_TAME:很低的音越低越輕、左手八度上重下輕、弱拍低音不蓋過重拍低音)
   if (pop) popLoudGlide();  // 非古典:下一小節明顯比較大聲(織度變密)時提早漸強,每小節音量最多差 LOUD_GLIDE.rateDb(只往上補)
   if (pop) applyAccentRatios(true);   // 非古典的重音最後才加(見上面)
   pianoSongGain = 1; if (pop && !userPianoLib()) popVelocityScale();   // 自己的音源不縮:縮小是為了避開 Salamander 最硬的兩層,別的音源反而碰不到最亮的那層(變悶)   // 非古典:整首力度照比例縮、音量補回(POP_CEIL;放在重音之後,比例全部保留)
