@@ -199,7 +199,7 @@ body.header-brand-hidden header .brand{display:none}
 #userPianoBox .user-space,#userPluckBox .user-space{display:flex;align-items:center;gap:8px;flex:1 1 220px;min-width:0}
 #userPianoBox .user-space input,#userPluckBox .user-space input{flex:1;min-width:80px}
 #userPluckBox .user-space select{flex:1;min-width:0;max-width:100%}
-#userPianoSpaceVal{min-width:2.2em;text-align:right;font-variant-numeric:tabular-nums}
+#userPianoSpaceVal,#userPianoPedalVal{min-width:2.2em;text-align:right;font-variant-numeric:tabular-nums}
 #expToneNote{margin-bottom:8px;color:var(--muted);font-size:var(--fs-xs)}
 #expToneNote[hidden]{display:none}
 .tempo-unit{color:var(--muted);font-size:var(--fs-xs)}
@@ -1071,6 +1071,8 @@ body.score-loaded.header-export-hidden #exportHdrBtn{display:none}
       </label>
       <label class="user-space" id="userPianoSpaceRow" hidden data-i18n-attr="title:userPianoSpaceTitle"><span data-i18n="userPianoSpace">空間感</span>
         <input type="range" id="userPianoSpace" min="0" max="100" step="5" value="0"><span id="userPianoSpaceVal">0</span></label>
+      <label class="user-space" id="userPianoPedalRow" hidden data-i18n-attr="title:userPianoPedalTitle"><span data-i18n="userPianoPedal">踏板聲</span>
+        <input type="range" id="userPianoPedal" min="0" max="100" step="5" value="40"><span id="userPianoPedalVal">40</span></label>
       <label class="user-space" id="userPianoAlignRow" hidden data-i18n-attr="title:userPianoAlignTitle"><span data-i18n="userPianoAlign">左右對齊</span>
         <select id="userPianoAlign"><option value="0" data-i18n="userPianoAlignOff">原始</option><option value="1" data-i18n="userPianoAlignFull">對齊</option></select></label>
       <label class="switch-row" id="userPianoVelToneRow" hidden data-i18n-attr="title:userPianoVelToneTitle">
@@ -1638,7 +1640,7 @@ const I18N = {
     statusDrumKitReady: "鼓音色就緒",
     statusLoadingPiano: "載入鋼琴音色中…{pct}%",
     statusPianoReady: "鋼琴已就緒",
-    userPianoLabel: "自己的音源", userPianoMaster: "母帶處理", userPianoAlign: "左右對齊", userPianoAlignOff: "原始", userPianoAlignFull: "對齊", userPianoVelTone: "力度音色", userPianoSymRes: "琴弦共鳴", userPianoSymResTitle: "音源附的琴弦共鳴(按著低音鍵、放開別的鍵時,從琴弦錄音中段放一小段);聽到金屬聲、雜音時可以關掉比較", userPianoVelToneTitle: "輕彈稍暗、重彈稍亮(每個音依力度加一點高頻,約 ±4dB);跟真鋼琴比,這套音源輕重之間的音色變化只有一半左右", userPianoMidi: "MIDI 存成 WAV", userPianoMidiTitle: "選一份 MIDI 演奏,用目前的音源與設定離線彈一遍、存成 WAV(比對音色用;時間、力度、踏板照 MIDI)", userPianoMidiBusy: "MIDI 存成 WAV:{msg}", userPianoMidiDone: "已存成 WAV({name},{sec} 秒)", userPianoMidiFail: "MIDI 存成 WAV 失敗:{msg}", userPianoAlignTitle: "兩支分開擺的麥克風錄的音源,同一個音到左右的時間差會讓部分頻率互相抵消(手機上變薄、耳機上中間空空的)。對齊 = 每個錄音載入時把左右的時間差修掉", userPianoSpace: "空間感", userPianoSpaceTitle: "加上真實音樂廳與房間的殘響(跟內建鋼琴同一份錄音),不改音源本身的聲音;0 = 照原廠,50 = 跟內建鋼琴一樣", userPianoMasterTitle: "打開:後方/房間麥克風降一點(比較乾淨),再走跟內建鋼琴一樣的母帶(低音尖峰控制、響度、手機喇叭補償);關掉:照 .sfz 原廠聲音直接輸出", userPianoPick: "選擇 SFZ 資料夾", userPianoOff: "改回內建", userPianoSfzAria: "選擇 SFZ 檔", userPianoMemAria: "自己的音源可以用多少記憶體", userPianoMemAuto: "記憶體:自動({gb} GB)", userPianoMemGB: "記憶體 {gb} GB", userPianoTrimmed: "。記憶體上限放不下完整錄音,部分長音的尾巴被截短,可以調高記憶體上限(太高可能讓分頁當掉)",
+    userPianoLabel: "自己的音源", userPianoMaster: "母帶處理", userPianoAlign: "左右對齊", userPianoAlignOff: "原始", userPianoAlignFull: "對齊", userPianoVelTone: "力度音色", userPianoSymRes: "琴弦共鳴", userPianoSymResTitle: "音源附的琴弦共鳴(按著低音鍵、放開別的鍵時,從琴弦錄音中段放一小段);聽到金屬聲、雜音時可以關掉比較", userPianoVelToneTitle: "輕彈稍暗、重彈稍亮(每個音依力度加一點高頻,約 ±4dB);跟真鋼琴比,這套音源輕重之間的音色變化只有一半左右", userPianoMidi: "MIDI 存成 WAV", userPianoMidiTitle: "選一份 MIDI 演奏,用目前的音源與設定離線彈一遍、存成 WAV(比對音色用;時間、力度、踏板照 MIDI)", userPianoMidiBusy: "MIDI 存成 WAV:{msg}", userPianoMidiDone: "已存成 WAV({name},{sec} 秒)", userPianoMidiFail: "MIDI 存成 WAV 失敗:{msg}", userPianoAlignTitle: "兩支分開擺的麥克風錄的音源,同一個音到左右的時間差會讓部分頻率互相抵消(手機上變薄、耳機上中間空空的)。對齊 = 每個錄音載入時把左右的時間差修掉", userPianoSpace: "空間感", userPianoPedal: "踏板聲", userPianoPedalTitle: "音源附的踏板機械聲(踩下、放開)的音量;100 = 照原廠,手機喇叭上覺得太吵可以調小,0 = 不放", userPianoSpaceTitle: "加上真實音樂廳與房間的殘響(跟內建鋼琴同一份錄音),不改音源本身的聲音;0 = 照原廠,50 = 跟內建鋼琴一樣", userPianoMasterTitle: "打開:後方/房間麥克風降一點(比較乾淨),再走跟內建鋼琴一樣的母帶(低音尖峰控制、響度、手機喇叭補償);關掉:照 .sfz 原廠聲音直接輸出", userPianoPick: "選擇 SFZ 資料夾", userPianoOff: "改回內建", userPianoSfzAria: "選擇 SFZ 檔", userPianoMemAria: "自己的音源可以用多少記憶體", userPianoMemAuto: "記憶體:自動({gb} GB)", userPianoMemGB: "記憶體 {gb} GB", userPianoTrimmed: "。記憶體上限放不下完整錄音,部分長音的尾巴被截短,可以調高記憶體上限(太高可能讓分頁當掉)",
     userPianoReady: "自己的音源已就緒({name})", userPianoNoSfz: "資料夾裡找不到 .sfz 檔", userPianoNoRegions: "這個 .sfz 裡沒有可用的取樣",
     instMandolin: "曼陀林", userPluckLabel: "撥弦音源", userPluckOff: "移除", userPluckMain: "撥奏", userPluckTrem: "輪指", userPluckTremNone: "(不用,拆成快速重撥)", userPluckAuto: "長音自動輪指", userPluckAutoTitle: "譜上沒寫輪指,但音很長(約 1.2 秒以上、不是斷奏)時也用輪指錄音(曼陀林彈長音的慣例)", userPluckNone: "曼陀林要先選音源資料夾,現在是合成的撥弦聲。", userPluckInfo: "{name}:音域 {lo}~{hi}{trem}(超出的音移八度;檔案只在這台電腦,重新整理後要再選一次)", userPluckHasTrem: ",有輪指", userPluckNoTrem: ",沒有輪指錄音(譜上的輪指拆成快速重撥)", userPluckRR: "。記憶體不夠,輪替錄音只載前 {n} 個",
     userPianoLoading: "讀取音源中…", userPianoInfo: "{name}:{n} 個取樣區域{ped}(檔案只在這台電腦,不會上傳;重新整理後要再選一次)", userPianoPed: ",有踩踏板取樣", userPianoFail: "讀取失敗:{msg}", userPianoReselect: "上次用的是「{name}」。重新整理後要再選一次資料夾,現在是內建鋼琴。", expToneUser: "鋼琴音色:自己的音源({name})", expToneBuiltin: "鋼琴音色:內建",
@@ -1911,7 +1913,7 @@ const I18N = {
     statusDrumKitReady: "Drum sounds ready",
     statusLoadingPiano: "Loading piano sounds… {pct}%",
     statusPianoReady: "Piano ready",
-    userPianoLabel: "Own library", userPianoMaster: "Mastering", userPianoAlign: "L/R align", userPianoAlignOff: "Original", userPianoAlignFull: "Aligned", userPianoVelTone: "Velocity tone", userPianoSymRes: "String resonance", userPianoSymResTitle: "The library's sympathetic string resonance (plays part of a string recording when you release a key while a bass key is held); turn off to compare if you hear a metallic or noisy sound", userPianoVelToneTitle: "Soft notes slightly darker, loud notes slightly brighter (about ±4 dB of treble per note by velocity); compared with a real piano, this library changes tone with velocity only about half as much", userPianoMidi: "MIDI to WAV", userPianoMidiTitle: "Pick a MIDI performance; it is played offline with the current library and settings and saved as WAV (for tone comparison; timing, velocity and pedal follow the MIDI)", userPianoMidiBusy: "MIDI to WAV: {msg}", userPianoMidiDone: "Saved WAV ({name}, {sec} s)", userPianoMidiFail: "MIDI to WAV failed: {msg}", userPianoAlignTitle: "Libraries recorded with a spaced microphone pair reach left and right at slightly different times, which cancels some frequencies (thin on phones, hollow on headphones). Aligned removes that time difference from every recording as it loads", userPianoSpace: "Space", userPianoSpaceTitle: "Adds real concert-hall and room reverb (the same recordings as the built-in piano) without changing the library itself; 0 = as shipped, 50 = same as the built-in piano", userPianoMasterTitle: "On: lowers rear/room microphones a little (cleaner), then uses the same mastering as the built-in piano (bass peak control, loudness, phone speaker compensation). Off: plays the .sfz exactly as shipped", userPianoPick: "Choose SFZ folder", userPianoOff: "Use built-in", userPianoSfzAria: "Choose SFZ file", userPianoMemAria: "How much memory your library may use", userPianoMemAuto: "Memory: auto ({gb} GB)", userPianoMemGB: "Memory {gb} GB", userPianoTrimmed: ". The full recordings don't fit in the memory limit, so some long tails are shortened; raise the limit (too high may crash the tab)",
+    userPianoLabel: "Own library", userPianoMaster: "Mastering", userPianoAlign: "L/R align", userPianoAlignOff: "Original", userPianoAlignFull: "Aligned", userPianoVelTone: "Velocity tone", userPianoSymRes: "String resonance", userPianoSymResTitle: "The library's sympathetic string resonance (plays part of a string recording when you release a key while a bass key is held); turn off to compare if you hear a metallic or noisy sound", userPianoVelToneTitle: "Soft notes slightly darker, loud notes slightly brighter (about ±4 dB of treble per note by velocity); compared with a real piano, this library changes tone with velocity only about half as much", userPianoMidi: "MIDI to WAV", userPianoMidiTitle: "Pick a MIDI performance; it is played offline with the current library and settings and saved as WAV (for tone comparison; timing, velocity and pedal follow the MIDI)", userPianoMidiBusy: "MIDI to WAV: {msg}", userPianoMidiDone: "Saved WAV ({name}, {sec} s)", userPianoMidiFail: "MIDI to WAV failed: {msg}", userPianoAlignTitle: "Libraries recorded with a spaced microphone pair reach left and right at slightly different times, which cancels some frequencies (thin on phones, hollow on headphones). Aligned removes that time difference from every recording as it loads", userPianoSpace: "Space", userPianoPedal: "Pedal noise", userPianoPedalTitle: "Volume of the library's pedal mechanism sounds (press and release); 100 = as shipped, turn down if it sounds noisy on a phone speaker, 0 = off", userPianoSpaceTitle: "Adds real concert-hall and room reverb (the same recordings as the built-in piano) without changing the library itself; 0 = as shipped, 50 = same as the built-in piano", userPianoMasterTitle: "On: lowers rear/room microphones a little (cleaner), then uses the same mastering as the built-in piano (bass peak control, loudness, phone speaker compensation). Off: plays the .sfz exactly as shipped", userPianoPick: "Choose SFZ folder", userPianoOff: "Use built-in", userPianoSfzAria: "Choose SFZ file", userPianoMemAria: "How much memory your library may use", userPianoMemAuto: "Memory: auto ({gb} GB)", userPianoMemGB: "Memory {gb} GB", userPianoTrimmed: ". The full recordings don't fit in the memory limit, so some long tails are shortened; raise the limit (too high may crash the tab)",
     userPianoReady: "Own piano ready ({name})", userPianoNoSfz: "No .sfz file in this folder", userPianoNoRegions: "No usable samples in this .sfz",
     instMandolin: "Mandolin", userPluckLabel: "Plucked library", userPluckOff: "Remove", userPluckMain: "Picked", userPluckTrem: "Tremolo", userPluckTremNone: "(none: fast repeated picks)", userPluckAuto: "Auto tremolo on long notes", userPluckAutoTitle: "Use the tremolo recordings for long notes (about 1.2 s or more, not staccato) even when the score has no tremolo mark, as mandolin players usually do", userPluckNone: "Choose a library folder for the mandolin first; a synthesized pluck is playing now.", userPluckInfo: "{name}: recorded {lo}–{hi}{trem} (notes outside move by octaves; files stay on this computer, choose again after reloading)", userPluckHasTrem: ", with tremolo", userPluckNoTrem: ", no tremolo recordings (score tremolos become fast repeated picks)", userPluckRR: ". Not enough memory: only the first {n} round robins are loaded",
     userPianoLoading: "Reading library…", userPianoInfo: "{name}: {n} regions{ped} (files stay on this computer; choose again after reloading)", userPianoPed: ", with pedal-down samples", userPianoFail: "Could not read: {msg}", userPianoReselect: "Last time you used “{name}”. Choose the folder again after reloading; the built-in piano is playing now.", expToneUser: "Piano sound: own library ({name})", expToneBuiltin: "Piano sound: built-in",
@@ -9369,6 +9371,7 @@ function userPianoUiUpdate(){
   $("userPianoOff").hidden = !on;
   $("userPianoMasterRow").hidden = !on;
   $("userPianoSpaceRow").hidden = !on;
+  $("userPianoPedalRow").hidden = !(on && userPiano.regions && (userPianoPedalRegions(true).length || userPianoPedalRegions(false).length));
   $("userPianoAlignRow").hidden = !on;
   $("userPianoMidiBtn").hidden = !on;
   $("userPianoVelToneRow").hidden = !(on && userPianoVelToneFits());
@@ -9532,6 +9535,10 @@ function initUserPianoUi(){
   const spc = $("userPianoSpace"), spv = $("userPianoSpaceVal");
   spc.value = userPianoSpace(); spv.textContent = spc.value;
   spc.addEventListener("input", () => { spv.textContent = spc.value; try { localStorage.setItem("ss_userPianoSpace", spc.value); } catch (e) {} if (userPiano) { if ((+spc.value > 0) === !!userPiano.busSpace) userPianoSpaceApply(); } });
+  // 踏板聲(USER_PIANO_PEDAL_VOL):記在 ss_userPianoPedal,之後排的踏板聲生效(邊播邊排,約 3 秒內)
+  const pdl = $("userPianoPedal"), pdv = $("userPianoPedalVal");
+  pdl.value = userPianoPedalVol(); pdv.textContent = pdl.value;
+  pdl.addEventListener("input", () => { pdv.textContent = pdl.value; try { localStorage.setItem("ss_userPianoPedal", pdl.value); } catch (e) {} });
   // 左右對齊(USER_PIANO_ALIGN):記在 ss_userPianoAlign;改了就把已解碼的錄音丟掉、照新設定重讀
   const aln = $("userPianoAlign");
   aln.value = String(userPianoAlignAmt());
@@ -13649,11 +13656,17 @@ function userPianoPedalRegions(down, U = userPiano){
   const cc = down ? 127 : 0;
   return U.regions.filter(r => r.onCC && !r.onOther && cc >= r.onCC[0] && cc <= r.onCC[1]);
 }
+/* 踏板聲音量(USER_PIANO_PEDAL_VOL,使用者 2026-12:300 Grand「換踏板的聲音太大聲,用手機聽很明顯」):
+   設定「踏板聲」滑桿 0~100(ss_userPianoPedal),100 = 照 .sfz 原廠,振幅 × 值/100(40 ≈ −8dB、0 = 不放);預設 def。
+   手機喇叭放不出低音,琴聲變小,踏板的機械聲(中高頻)相對突出;換踏板時放開 + 踩下兩下 */
+const USER_PIANO_PEDAL_VOL = Object.assign({ def: 40, level: null }, window.USER_PIANO_PEDAL_VOL_OVERRIDE || {});
+function userPianoPedalVol(){ if (USER_PIANO_PEDAL_VOL.level != null) return USER_PIANO_PEDAL_VOL.level; try { const v = parseFloat(localStorage.getItem("ss_userPianoPedal")); return isFinite(v) ? Math.max(0, Math.min(100, v)) : USER_PIANO_PEDAL_VOL.def; } catch (e) { return USER_PIANO_PEDAL_VOL.def; } }
 function userPianoPedalPlay(down, when){
+  const vol = userPianoPedalVol() / 100; if (!(vol > 0)) return;
   const regs = userPianoPedalRegions(down); if (!regs.length) return;
   const n = (userPiano.seq["ped" + down] = (userPiano.seq["ped" + down] || 0) + 1);
   const pick = regs.filter(r => ((n - 1) % r.seqLen) + 1 === r.seqPos);
-  userPianoPlayRegions(pick.length ? pick : [regs[0]], when, 100, userPiano.gain, 60, getUserPianoBus());
+  userPianoPlayRegions(pick.length ? pick : [regs[0]], when, 100, userPiano.gain * vol, 60, getUserPianoBus());
 }
 /* 這首曲子要載入的區域(照每個音的音高、力度 ±4、踏板狀態;每個音要響多久 → 記憶體不夠時截短) */
 function userPianoNeeds(U = userPiano){
@@ -13826,10 +13839,11 @@ async function userPianoFromFiles(fileList, sfzPick, prev){
     commonPan: (() => { const ps = new Set(regions.map(r => r.pan || 0)); return ps.size === 1 ? [...ps][0] : 0; })() };
 }
 /* 踏板機械聲:踩下(pedalD)、放開(pedalU),只有譜上真的寫了踏板才加 */
+const PEDAL_NOISE = Object.assign({ gain: 1 }, window.PEDAL_NOISE_OVERRIDE || {});
 function pianoSchedulePedalNoise(fromSec, toSec, timeToCtx){
   if (!pianoMan || !pianoRanges().length) return;
   const calib = useCalib(), d16 = -1.5;
-  const g = PIANO_GAIN * Math.pow(10, (-20 - d16) / 20) * 0.6;
+  const g = PIANO_GAIN * Math.pow(10, (-20 - d16) / 20) * 0.6 * PEDAL_NOISE.gain;
   let cur = null, curOff = 0, k = 0;
   const gateMoves = [];   // 踏板共鳴的閘門:[秒, 開/關]
   const fire = (name, sec, gg) => {
