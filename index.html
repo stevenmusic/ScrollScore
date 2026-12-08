@@ -13527,7 +13527,7 @@ function userPianoVoice(m, tm, when, vel, keyUp, damperAt, halfPedal, pedalDown,
     if (!(relAt < bufEnd - 0.02) || !rr.length) continue;
     const held = relAt - when;
     {
-      const rg = audioCtx.createGain(); rg.connect(getUserPianoBus());
+      const rg = audioCtx.createGain(); rg.connect(userRelClusterNode(relAt));
       // 斷音的放鍵聲(USER_PIANO_STACC,2026-11 使用者:S6 第 44 小節斷奏「不俐落、像 portato」,內建鋼琴沒問題):
       // S6 這類音源每次放鍵都放一段「制音器落下」錄音(trigger=release,有音高、帶著琴弦被壓住前的尾音,沒有 rt_decay、播完整段),
       // 琴音本身已經照制音器收掉,這段錄音還在響 → 斷音聽起來拖長。斷音(沒踩踏板)時放鍵聲只留開頭 hold 秒,之後照制音器速度收
@@ -13653,10 +13653,48 @@ function userPianoPedalRegions(down, U = userPiano){
    固定 def(%,振幅 × def/100)。量使用者 300 Grand 原廠音量的匯出(〈我以為我們會結婚〉112 次換踏板):
    踩下後 0.03~0.07 秒 8~18kHz 比同一刻的琴聲大約 8~10dB(其他頻段看不出來,是高頻的「嚓」聲),
    內建鋼琴同一處約比琴聲小 7dB → 降 18dB(def 12)讓它跟內建一樣藏在琴聲底下。不再有滑桿/設定 */
-const USER_PIANO_PEDAL_VOL = Object.assign({ def: 12, level: null }, window.USER_PIANO_PEDAL_VOL_OVERRIDE || {});
+const USER_PIANO_PEDAL_VOL = Object.assign({ def: 12, level: null, capHf: 6.9e-5, hpHz: 2000 }, window.USER_PIANO_PEDAL_VOL_OVERRIDE || {});
 function userPianoPedalVol(){ return USER_PIANO_PEDAL_VOL.level != null ? USER_PIANO_PEDAL_VOL.level : USER_PIANO_PEDAL_VOL.def; }
+/* 踏板聲的高頻尖峰(2kHz 以上、20ms 最大 RMS × 播放時的音量,跟 userPianoPlayRegions 同一套倍數):
+   每套音源的踏板聲錄音大小不同,固定百分比不保證不吵 → 照實際量到的大小,最多到 capHf(= 內建鋼琴踏板聲相對琴聲的大小,見 CLAUDE.md) */
+function userPianoPedalHfPeak(U = userPiano){
+  if (!U || !U.regions || !U.gain) return 0;
+  if (U._pedHf && U._pedHf.g === U.gain) return U._pedHf.v;
+  let best = 0, missing = false;
+  for (const down of [true, false]) for (const r of userPianoPedalRegions(down, U)) {
+    const b = U.buf.get(r.path); if (!b) { missing = true; continue; }
+    const sr = b.sampleRate, n = b.length, nc = b.numberOfChannels, ch = []; for (let c = 0; c < nc; c++) ch.push(b.getChannelData(c));
+    const w = Math.tan(Math.PI * USER_PIANO_PEDAL_VOL.hpHz / sr), q = Math.SQRT1_2, k = 1 / (1 + w / q + w * w);   // 二階 Butterworth 高通(雙線性)
+    const b0 = k, b1 = -2 * k, b2 = k, a1 = 2 * (w * w - 1) * k, a2 = (1 - w / q + w * w) * k;
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0, acc = 0, cnt = 0, pk = 0; const F = Math.round(0.02 * sr);
+    for (let i = 0; i < n; i++) {
+      let x = 0; for (let c = 0; c < nc; c++) x += ch[c][i]; x /= nc;
+      const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y;
+      acc += y * y; if (++cnt === F) { pk = Math.max(pk, acc / F); acc = 0; cnt = 0; }
+    }
+    const amp = U.gain * r.amp * (USER_PIANO.raw ? sfzVelAmp(r, 100) * userLayerSmooth(r, 100, U) : 1) * userPianoMicMul(r, U);
+    best = Math.max(best, Math.sqrt(pk) * amp);
+  }
+  if (!missing) { U._pedHf = { g: U.gain, v: best }; console.log("自己的音源:踏板聲高頻尖峰 " + best.toExponential(3)); }
+  return best;
+}
+/* 放踏板時一整個和弦的制音器聲一起落下(USER_PIANO_REL_CLUSTER,2026-12 使用者:「確保踩踏板、放踏板聲音不會太大聲」):
+   每個音的放鍵錄音是單獨錄的,8 個音同一刻放 = 8 份制音器聲疊起來(+9dB)。同一刻(±win 秒)放的放鍵聲共用一個音量,
+   超過 free 個之後整組 × (free/k)^exp(k = 幾個;exp 0.25 → 8 個音只比 8 份小 2.1dB、16 個小 3.6dB,一樣越多越大聲,只是不會疊到很突兀) */
+const USER_PIANO_REL_CLUSTER = Object.assign({ on: true, win: 0.03, free: 3, exp: 0.25 }, window.USER_PIANO_REL_CLUSTER_OVERRIDE || {});
+function userRelClusterNode(t){
+  const C = USER_PIANO_REL_CLUSTER, bus = getUserPianoBus(); if (!C.on) return bus;
+  let st = userPiano.relCl; if (!st || st.ctx !== audioCtx) st = userPiano.relCl = { ctx: audioCtx, list: [] };
+  st.list = st.list.filter(c => c.t > t - 2 && c.t < t + 30);   // 時間倒回去(跳轉)或很久以前的丟掉
+  let c = st.list.find(c => Math.abs(c.t - t) <= C.win);
+  if (!c) { c = { t, k: 0, node: audioCtx.createGain() }; c.node.connect(bus); st.list.push(c); }
+  c.k++; c.node.gain.value = c.k > C.free ? Math.pow(C.free / c.k, C.exp) : 1;
+  return c.node;
+}
 function userPianoPedalPlay(down, when){
-  const vol = userPianoPedalVol() / 100; if (!(vol > 0)) return;
+  let vol = userPianoPedalVol() / 100; if (!(vol > 0)) return;
+  const cap = USER_PIANO_PEDAL_VOL.capHf, pk = cap && USER_PIANO_PEDAL_VOL.level == null ? userPianoPedalHfPeak() : 0;
+  if (pk > 0) vol = Math.min(vol, cap / pk);
   const regs = userPianoPedalRegions(down); if (!regs.length) return;
   const n = (userPiano.seq["ped" + down] = (userPiano.seq["ped" + down] || 0) + 1);
   const pick = regs.filter(r => ((n - 1) % r.seqLen) + 1 === r.seqPos);
