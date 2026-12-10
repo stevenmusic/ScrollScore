@@ -12779,10 +12779,13 @@ const USER_PIANO = { offsetFade: 0.03, symMinAge: 0.3, symFullAge: 1.8, symMinLe
    300 Grand 原樣 500Hz 八度多 1.9、1kHz 少 3.2dB(手機上聽起來轟的主因),B 版的 140Hz 低頻架讓 63Hz 再多 2dB、加寬讓 500~1k 兩側比中間大。
    現在 lightEq = 100Hz 低頻架 −2 → 500Hz −2.5(Q1)→ 1kHz +2(Q1.4)→ 2.5kHz −1.5(Q1,抵消 1k 帶上去的 2~4k,不變硬);
    拿掉 B 的低頻架、350Hz 與加寬。三種裝置跟 Noire 差距多在 ±2dB 內(8kHz 少 4dB 是錄音本身,10kHz 以上加 2.5dB 只改 0.3dB,不加),
-   手機清晰度 −4.9(原樣)→ −3.0、削波失真 −20.3 → −21.1dB */
+   手機清晰度 −4.9(原樣)→ −3.0、削波失真 −20.3 → −21.1dB
+   第四版(2026-12,使用者:「跟真實鋼琴應該要有的頻率做對照」):左右對齊之後 300 Grand 中頻太窄(使用者匯出 250~2kHz 兩側比中間小 6.6dB);
+   參考同一台琴(Yamaha CFX)商業錄音 Noire 250~2k 兩側比中間小 2.3dB、Keyscape/Claire 1~4kHz 左右相關約 0(兩側 ≈ 中間)。
+   side 的 250~2.5kHz(二階)× 1.7 → 250~2k −2.5dB、1~2k 0.0dB(不超過真實錄音);單聲道(手機)完全不變 */
 const USER_PIANO_MASTER = Object.assign({ on: true, micDb: -6, inDb: -0.3,
   light: /300[ _-]?grand/i, lightTrimDb: 0.5, lightComp: false, lightThr: -18, lightKnee: 10, lightRatio: 3, lightAtk: 0.03, lightRel: 0.3, lightMakeupDb: 0,
-  lightLowF: 140, lightLowDb: 0, lightMudF: 350, lightMudDb: 0, lightMudQ: 1, lightWide: 1, lightWideLo: 300, lightWideHi: 3000,
+  lightLowF: 140, lightLowDb: 0, lightMudF: 350, lightMudDb: 0, lightMudQ: 1, lightWide: 1.7, lightWideLo: 250, lightWideHi: 2500,
   lightEq: [["lowshelf", 100, -2], ["peaking", 500, -2.5, 1], ["peaking", 1000, 2, 1.4], ["peaking", 2500, -1.5, 1]] }, window.USER_PIANO_MASTER_OVERRIDE || {});
 function userPianoLightMaster(U = userPiano){ const L = USER_PIANO_MASTER.light; return !!(L && U && L.test(String(U.sfzName || U.name || ""))); }
 function userPianoMasterOn(){
@@ -13163,7 +13166,9 @@ function userPianoMatch(m, vel, pedalDown, trig, pick, U = userPiano){
 function getUserPianoBus(){
   const on = userPianoMasterOn();   // 母帶處理(USER_PIANO_MASTER):開 = 走內建鋼琴同一條母帶(masterGain → PIANO_MASTER → loudnessComp → …);關 = 直接進 masterBus
   const light = on && userPianoLightMaster();
-  if (userPiano.bus && userPiano.busCtx === audioCtx && userPiano.busOn === on && userPiano.busLight === light && userPiano.busSpace === (userPianoSpace() > 0)) { if (userPiano.space) userPianoSpaceApply(); return userPiano.bus; }
+  // 加寬只在「左右對齊」開著時用:原始(沒對齊)的 300 Grand 中頻左右本來就相反,再加寬會更空
+  const wide = light && userPianoAlignAmt() > 0 ? (USER_PIANO_MASTER.lightWide || 1) : 1;
+  if (userPiano.bus && userPiano.busCtx === audioCtx && userPiano.busOn === on && userPiano.busLight === light && userPiano.busWide === wide && userPiano.busSpace === (userPianoSpace() > 0)) { if (userPiano.space) userPianoSpaceApply(); return userPiano.bus; }
   const g = audioCtx.createGain();
   // 整個音源都寫同一個 pan(300 Grand 在 global 寫 pan=16)時只在這裡擺一次,不要每個錄音各一個 StereoPanner(很吃 CPU;結果一樣,都是線性的)
   let o = g; if (userPiano.commonPan) { const p = audioCtx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, userPiano.commonPan)); g.connect(p); o = p; }
@@ -13182,12 +13187,12 @@ function getUserPianoBus(){
     for (const [type, fq, gain, q] of (M.lightEq || [])) { const b = bq(type, fq, gain, q); x.connect(b); x = b; }   // 第三版 D
     if (M.lightLowDb) { const b = bq("lowshelf", M.lightLowF, M.lightLowDb); x.connect(b); x = b; }
     if (M.lightMudDb) { const b = bq("peaking", M.lightMudF, M.lightMudDb, M.lightMudQ); x.connect(b); x = b; }
-    if (M.lightWide && M.lightWide !== 1) {   // L += k·BP(S)、R −= k·BP(S),S = (L−R)/2:左+右完全不變
+    if (wide !== 1) {   // L += k·BP(S)、R −= k·BP(S),S = (L−R)/2:左+右完全不變
       const up = audioCtx.createGain(); up.channelCount = 2; up.channelCountMode = "explicit"; up.channelInterpretation = "speakers";
       const split = audioCtx.createChannelSplitter(2), merge = audioCtx.createChannelMerger(2);
       const sL = audioCtx.createGain(), sR = audioCtx.createGain(), side = audioCtx.createGain(), neg = audioCtx.createGain();
       side.channelCount = 1; side.channelCountMode = "explicit";
-      sL.gain.value = 0.5 * (M.lightWide - 1); sR.gain.value = -0.5 * (M.lightWide - 1); neg.gain.value = -1;
+      sL.gain.value = 0.5 * (wide - 1); sR.gain.value = -0.5 * (wide - 1); neg.gain.value = -1;
       const hp = bq("highpass", M.lightWideLo, undefined, -3.0103), lp = bq("lowpass", M.lightWideHi, undefined, -3.0103);
       x.connect(up); up.connect(split); split.connect(sL, 0); split.connect(sR, 1); sL.connect(side); sR.connect(side);
       side.connect(hp); hp.connect(lp);
@@ -13225,7 +13230,7 @@ function getUserPianoBus(){
     userPiano.space = { hall, room, hw, rw, ctx: audioCtx };
     userPianoSpaceApply();
   } else userPiano.space = null;
-  userPiano.bus = g; userPiano.busCtx = audioCtx; userPiano.busOn = on; userPiano.busLight = light; userPiano.busSpace = sp > 0;
+  userPiano.bus = g; userPiano.busCtx = audioCtx; userPiano.busOn = on; userPiano.busLight = light; userPiano.busWide = wide; userPiano.busSpace = sp > 0;
   userPianoToneApply();
   return g;
 }
