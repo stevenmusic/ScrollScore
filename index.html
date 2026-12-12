@@ -17133,7 +17133,7 @@ function exportAutoScoreH(cfg, kind){
   }
   return h;
 }
-const EXPORT_KB = Object.assign({ landscapeMaxH: 1 }, window.EXPORT_KB_OVERRIDE || {});
+const EXPORT_KB = Object.assign({ landscapeMaxH: 0.18 }, window.EXPORT_KB_OVERRIDE || {});
 function exportKbMaxH(cfg, cap){ return cfg.W > cfg.H ? Math.min(cap, cfg.H * EXPORT_KB.landscapeMaxH) : cap; }
 const EXPORT_CURSOR_MIN_PAD = 0.6;   // 譜線間距
 // 鼓組面板高度上限(相對畫面寬):直式時以前面板會吃掉半個畫面(957px),樂譜被擠到最上面
@@ -17142,8 +17142,14 @@ const EXPORT_KIT_MAX_W = 0.72;
 const EXPORT_PORTRAIT_SCORE_H = 560, EXPORT_SQUARE_SCORE_H = 500;
 /* 影片位元率(2026-12,照 YouTube 建議上傳設定:1080p 60fps 12 Mbps、30fps 8 Mbps;以前固定 5 Mbps,
    樂譜細線一直在捲動,位元率不夠邊緣會糊/方塊,上傳後再被 YouTube 壓一次更明顯)。依實際用的 fps 決定 */
-const EXPORT_BITRATE = { hi: 12000000, lo: 8000000 };
-function exportBitrate(fps){ return (fps || 30) >= 50 ? EXPORT_BITRATE.hi : EXPORT_BITRATE.lo; }
+const EXPORT_BITRATE = { hi: 12000000, lo: 8000000, hi1440: 24000000, lo1440: 16000000 };   // 1440p 照 YouTube 建議 60fps 24、30fps 16 Mbps
+function exportBitrate(fps, h){ const big = (h || 1080) > 1200; return (fps || 30) >= 50 ? (big ? EXPORT_BITRATE.hi1440 : EXPORT_BITRATE.hi) : (big ? EXPORT_BITRATE.lo1440 : EXPORT_BITRATE.lo); }
+const EXPORT_HIRES = Object.assign({ on: true, k: 4 / 3 }, window.EXPORT_HIRES_OVERRIDE || {});
+function exportOutScale(cfg){
+  if (!EXPORT_HIRES.on || cfg.page || cfg.W !== 1920 || cfg.H !== 1080) return 1;
+  if (isIOSDevice() || window.IN_NATIVE_APP || /Android|Mobi|iPad/i.test(navigator.userAgent || "")) return 1;
+  return EXPORT_HIRES.k;
+}
 const EXPORT_FORMATS = {
   landscape: () => ({ W: 1920, H: 1080, scoreH: 440, autoKind: "landscape" }),
   portrait: () => ({ W: 1080, H: 1920, scoreH: Math.round(1920 * 0.5), page: true }),   // 翻頁式(scoreH 只用來決定樂器面板高度)
@@ -17650,7 +17656,7 @@ function contentTopRel(e){ return e.chordTop != null ? Math.min(e.top, e.chordTo
    有樂器面板 1.8 格、只有樂譜 1.2 格(比例沿用使用者調過的鼓譜匯出 80% : 55%;以前從符頭算留 3.2 / 2.2 格,
    但符桿約 3.5 格長,符尾朝上那側會很擠)。鋼琴、鼓、畫面、匯出影片都用同一條規則 */
 const PLAYLINE_PAD_SPACES_WITH_PANEL = 1.8, PLAYLINE_PAD_SPACES_SCORE_ONLY = 1.2;
-async function rasterizeScore(targetH){
+async function rasterizeScore(targetH, res = 1){
   const svg = $("score").querySelector("svg");
   if (!svg) throw new Error(T("errScoreNotFound"));
   exportStaffExtent = measureStaffExtent(svg);
@@ -17667,15 +17673,17 @@ async function rasterizeScore(targetH){
   const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)],{type:"image/svg+xml"}));
   const img = new Image();
   await new Promise((res,rej)=>{ img.onload=res; img.onerror=()=>rej(new Error(T("errRasterizeFailed"))); img.src=url; });
-  const scale = targetH / srcH;
-  const fullW = Math.ceil(srcW * scale);
+  /* res > 1(1440p 輸出):點陣圖照實際輸出像素畫,版面座標(tiles 的 x、回傳的 scale)照舊用 1080p 的單位,
+     畫的時候 drawImage 指定版面大小,畫布放大 res 倍後剛好 1:1 */
+  const rH = Math.round(targetH * res);
+  const fullW = Math.ceil(srcW * rH / srcH);
   const TILE = 4000, tiles = [];
   for (let x = 0; x < fullW; x += TILE) {
     const w = Math.min(TILE, fullW - x);
     const c = document.createElement("canvas");
-    c.width = w; c.height = targetH;
-    c.getContext("2d").drawImage(img, -x, 0, fullW, targetH);
-    tiles.push({ x, canvas: c });
+    c.width = w; c.height = rH;
+    c.getContext("2d").drawImage(img, -x, 0, fullW, rH);
+    tiles.push(res === 1 ? { x, canvas: c } : { x: x / res, canvas: c, w: w / res, h: targetH });
   }
   URL.revokeObjectURL(url);
   // 回傳的是「水平」縮放比。tiles 的寬度是 fullW = ceil(srcW * scale),因為取整,
@@ -17683,7 +17691,7 @@ async function rasterizeScore(targetH){
   // 但樂譜長達一萬多 px,累積起來就是半個 px 的偏移。匯出時 scale 只用來換算 x
   // (色塊、游標位移),所以直接回傳水平縮放比,讓色塊跟樂譜圖用完全相同的對應關係。
   exportGlowSy = targetH / srcH;   // 樂譜點陣圖的垂直倍數(音符發亮用)
-  return { tiles, scale: fullW / srcW };
+  return { tiles, scale: fullW / res / srcW };
 }
 let exportGlowSy = 1;
 
@@ -18003,7 +18011,8 @@ function drawExportFrame(ctx, layout, cfg, tiles, scale, songSec, calib){
   }
   for (const tl of tiles) {
     const dx = off + tl.x;
-    if (dx < W && dx + tl.canvas.width > 0) ctx.drawImage(tl.canvas, dx, topY);
+    const tw = tl.w || tl.canvas.width;
+    if (dx < W && dx + tw > 0) { if (tl.w) ctx.drawImage(tl.canvas, dx, topY, tl.w, tl.h); else ctx.drawImage(tl.canvas, dx, topY); }
   }
   if (!cfg.noCursor && screenGlowSrc) drawNoteGlow(ctx, screenGlowSrc, songSec + KB_LOOKAHEAD_SEC, off, topY, scale, exportGlowSy);
   const curCol = exportInkColor(hlCursorColor()); // 米色譜面上要換成深色版本,見函式上方說明
@@ -18034,13 +18043,15 @@ function drawExportOverlays(ctx, layout, cfg, songSec, calib, scoreBottomY){
   // 版面:標題置中在畫面上方,副標題緊接在標題正下方(字級較小),頻道名稱放右下角
   if (cfg.watermarkEnabled && (cfg.title || cfg.subtitle || cfg.channel)) {
     // 文字每格都一樣:第一次畫在一張透明圖上存起來,之後每格貼上(跟直接畫同樣的像素;iPhone 每格少畫三段文字)
-    const tkey = [W, H, cfg.title, cfg.subtitle, cfg.channel, cfg.includeKeyboard ? layout.kbY : H, exportInkColor(hlCursorColor()), EXPORT_FONT_FAMILY, document.fonts ? document.fonts.status : ""].join("|");   // 字型還在下載時畫的不能留
+    const tk = ctx.getTransform ? ctx.getTransform().a : 1;   // 1440p 輸出時畫布放大了,文字照實際像素畫才不會糊
+    const tkey = [W, H, tk, cfg.title, cfg.subtitle, cfg.channel, cfg.includeKeyboard ? layout.kbY : H, exportInkColor(hlCursorColor()), EXPORT_FONT_FAMILY, document.fonts ? document.fonts.status : ""].join("|");   // 字型還在下載時畫的不能留
     if (!exportTextCache || exportTextCache.key !== tkey) {
-      const tc = document.createElement("canvas"); tc.width = W; tc.height = H;
-      drawExportTexts(tc.getContext("2d"), layout, cfg);
+      const tc = document.createElement("canvas"); tc.width = Math.round(W * tk); tc.height = Math.round(H * tk);
+      const tcx = tc.getContext("2d"); tcx.setTransform(tk, 0, 0, tk, 0, 0);
+      drawExportTexts(tcx, layout, cfg);
       exportTextCache = { key: tkey, cv: tc };
     }
-    ctx.drawImage(exportTextCache.cv, 0, 0);
+    ctx.drawImage(exportTextCache.cv, 0, 0, W, H);
   }
 }
 let exportTextCache = null;
@@ -18567,7 +18578,7 @@ function drawEndFade(ctx, cfg, afterEnd, tailSec){
   ctx.fillRect(0, 0, cfg.W, cfg.H);
   ctx.restore();
 }
-const FAST_EXPORT = { lead: 0.4, tail: EXPORT_TAIL.sec, audioBitrate: 192000, keyEverySec: 2, minSpeed: 1.0 };   // minSpeed:試編至少要幾倍速才用快速匯出。2026-10 從 1.2 改 1.0:聲音處理兩邊都要做,影片編碼不比樂曲長就不吃虧,而且每一格都完整、不會掉格
+const FAST_EXPORT = { lead: 0.4, tail: EXPORT_TAIL.sec, audioBitrate: 320000, keyEverySec: 2, minSpeed: 1.0 };   // minSpeed:試編至少要幾倍速才用快速匯出。2026-10 從 1.2 改 1.0:聲音處理兩邊都要做,影片編碼不比樂曲長就不吃虧,而且每一格都完整、不會掉格
 // 取樣率跟著播放用的 AudioContext(殘響等 ConvolverNode 的 IR 是照它解碼的,離線 context 取樣率不同會出錯);通常 48000 或 44100
 function fastExportSampleRate(){ return (audioCtx && audioCtx.sampleRate) || 48000; }
 const MUXER_URLS = {
@@ -18591,6 +18602,13 @@ function loadMuxer(kind){
   });
   return muxerPromises[kind];
 }
+function avcLevels(W, H, fps){
+  const lv = W * H > 2.2e6 ? (fps > 30 ? ["33", "32"] : ["32"]) : (fps > 30 ? ["2a", "28"] : ["28"]);
+  const out = [];
+  for (let i = 0; i < lv.length; i++) for (const p of ["6400", "4d00", "42e0"]) out.push("avc1." + p + lv[i]);
+  // 1080p60 照舊:先 4.2 三種 profile,再 4.0 三種;1440p 同理
+  return out;
+}
 // 找一組這台機器能編碼的格式:先 MP4(H.264 + AAC),再 WebM(VP9/VP8 + Opus);都不行回傳 null(改用即時錄影)
 async function pickFastExportFormat(W, H, fps, bitrate){
   if (window.FAST_EXPORT_DISABLE) return { fail: "test" };   // 測試工具:強制走即時錄影
@@ -18600,7 +18618,7 @@ async function pickFastExportFormat(W, H, fps, bitrate){
   if (typeof AudioEncoder === "undefined" || typeof AudioData === "undefined" || window.FAST_EXPORT_RECORDER_AUDIO) {
     const recOk = typeof MediaRecorder !== "undefined" && ["audio/mp4;codecs=mp4a.40.2", "audio/mp4"].some(t => MediaRecorder.isTypeSupported(t));
     if (!recOk) return { fail: "audio" };
-    const AVC = (fps > 30 ? ["avc1.64002a", "avc1.4d002a", "avc1.42e02a"] : []).concat(["avc1.640028", "avc1.4d0028", "avc1.42e028"]);
+    const AVC = avcLevels(W, H, fps);
     for (const avcFormat of ["annexb", "avc"])
       for (const v of AVC) {
         try {
@@ -18623,17 +18641,20 @@ async function pickFastExportFormat(W, H, fps, bitrate){
     } catch (e) { return false; }
   };
   const vOk = async codec => vTry(codec, null);
-  const aOk = async codec => { try { const r = await AudioEncoder.isConfigSupported({ codec, sampleRate: sr, numberOfChannels: 2, bitrate: FAST_EXPORT.audioBitrate }); return r && r.supported; } catch (e) { return false; } };
+  // 聲音 320 kbps(2026-12);編碼器不支援就退回 192 kbps(fmtSel.aBitrate 記下用哪個)
+  let aRate = FAST_EXPORT.audioBitrate;
+  const aOk = async codec => { for (const b of [FAST_EXPORT.audioBitrate, 192000]) { try { const r = await AudioEncoder.isConfigSupported({ codec, sampleRate: sr, numberOfChannels: 2, bitrate: b }); if (r && r.supported) { aRate = b; return true; } } catch (e) {} } return false; };
   // H.264:先找 Annex B(SPS/PPS 跟著關鍵格在位元流裡,不靠編碼器給 decoderConfig;各 profile 都先試 Annex B),
   // 沒有才用 avc(要靠編碼器給 description,試編時會確認)。1080p60 要 Level 4.2(2a),4.0(28)只到 1080p30
-  const AVC = (fps > 30 ? ["avc1.64002a", "avc1.4d002a", "avc1.42e02a"] : []).concat(["avc1.640028", "avc1.4d0028", "avc1.42e028"]);
+  //    1440p 要 Level 5.0(32,30fps)/ 5.1(33,60fps)
+  const AVC = avcLevels(W, H, fps);
   if (await aOk("mp4a.40.2"))
     for (const avcFormat of ["annexb", "avc"])
-      for (const v of AVC) if (await vTry(v, avcFormat)) return { container: "mp4", vCodec: v, avcFormat, aCodec: "mp4a.40.2", muxV: "avc", muxA: "aac", mime: "video/mp4;codecs=avc1,mp4a.40.2", ext: "mp4" };
+      for (const v of AVC) if (await vTry(v, avcFormat)) return { container: "mp4", vCodec: v, avcFormat, aCodec: "mp4a.40.2", aBitrate: aRate, muxV: "avc", muxA: "aac", mime: "video/mp4;codecs=avc1,mp4a.40.2", ext: "mp4" };
   // iPhone/iPad 與 App:「照片」不能存 WebM、iPhone 也不能直接播,寧可改用即時錄影(會輸出 MP4)
   if (isIOSDevice() || window.IN_NATIVE_APP) return { fail: (await aOk("mp4a.40.2")) ? "codecs" : "audio" };
   if (await aOk("opus"))
-    for (const [v, mv] of [["vp09.00.40.08", "V_VP9"], ["vp8", "V_VP8"]]) if (await vOk(v)) return { container: "webm", vCodec: v, aCodec: "opus", muxV: mv, muxA: "A_OPUS", mime: "video/webm;codecs=" + (mv === "V_VP9" ? "vp9" : "vp8") + ",opus", ext: "webm" };
+    for (const [v, mv] of [[W * H > 2.2e6 ? "vp09.00.50.08" : "vp09.00.40.08", "V_VP9"], ["vp8", "V_VP8"]]) if (await vOk(v)) return { container: "webm", vCodec: v, aCodec: "opus", aBitrate: aRate, muxV: mv, muxA: "A_OPUS", mime: "video/webm;codecs=" + (mv === "V_VP9" ? "vp9" : "vp8") + ",opus", ext: "webm" };
   return { fail: (await aOk("mp4a.40.2")) || (await aOk("opus")) ? "codecs" : "audio" };
 }
 // 母帶限幅器在主執行緒跑(同一份 AudioWorkletProcessor 程式碼,補上 port/sampleRate/registerProcessor 的殼),直接改寫 L/R
@@ -19328,7 +19349,7 @@ async function pickAudioInputFormat(fmtSel, sr){
     const tap = muxAudioChunkFn(fakeMuxer, fmtSel, sr, (raw, ts, d) => chunks.push({ raw: raw.slice(), ts, dur: d }));
     const enc = new AudioEncoder({ output: (c, m) => { try { tap(c, m); } catch (e) { err = err || e; } }, error: e => { err = err || e; } });
     try {
-      enc.configure({ codec: fmtSel.aCodec, sampleRate: sr, numberOfChannels: 2, bitrate: FAST_EXPORT.audioBitrate });
+      enc.configure({ codec: fmtSel.aCodec, sampleRate: sr, numberOfChannels: 2, bitrate: fmtSel.aBitrate || FAST_EXPORT.audioBitrate });
       const CH = Math.round(sr / 10);
       for (let p = 0; p < n; p += CH) { const ad = makeAudioData(fmt, L, R, p, Math.min(CH, n - p), sr); enc.encode(ad); ad.close(); }
       await enc.flush();
@@ -19417,7 +19438,7 @@ function showExportEta(sec){
   add("eta-pre", T("exportEtaPre"));
   text.split("|").forEach(seg => { const m = seg.match(/^(\d+)\s*(.*)$/); if (m) { add("eta-num", m[1]); if (m[2]) add("eta-unit", m[2]); } else add("eta-unit", seg); });
 }
-async function fastExportVideo(cfg){
+async function fastExportVideo(cfg, noHires){
   // 準備(格式檢查、樂譜點陣化、試編)要幾秒,標題不能停在 0%(使用者會以為壞了):照時間往前推
   stopFastPrepTick();
   const prepPct = f => { const pct = Math.round(f * 100); $("exportOverlayTitle").textContent = T("exportPreparingPct", { pct }); $("exportFill").style.width = pct + "%"; };
@@ -19425,7 +19446,12 @@ async function fastExportVideo(cfg){
   $("exportTime").textContent = "";
   $("exportOverlaySub").textContent = "";
   fastPrepTick = renderProgressTicker(4, prepPct);
-  const fmtSel = await pickFastExportFormat(cfg.W, cfg.H, cfg.fps || 30, cfg.bitrate);
+  /* 電腦上橫式輸出 2560×1440(使用者 2026-12:預設、不加選項)。YouTube 對 1440p 以上的上傳用 VP9/AV1 重新壓縮,
+     觀眾就算看 1080p 畫質也比上傳 1080p 好。版面照 1920×1080 算,畫布放大 4/3 倍畫(樂譜、文字照實際像素點陣化);
+     編碼器不支援就退回 1080p。手機/平板/App 照舊 1080p(編碼慢) */
+  let outK = noHires ? 1 : exportOutScale(cfg), OW = Math.round(cfg.W * outK), OH = Math.round(cfg.H * outK);
+  let fmtSel = await pickFastExportFormat(OW, OH, cfg.fps || 30, exportBitrate(cfg.fps || 30, OH));
+  if (fmtSel.fail && outK !== 1) { outK = 1; OW = cfg.W; OH = cfg.H; fmtSel = await pickFastExportFormat(OW, OH, cfg.fps || 30, cfg.bitrate); }
   if (fmtSel.fail) return fastFallback(fmtSel.fail);
   let Muxer;
   try { Muxer = await loadMuxer(fmtSel.container); } catch (e) { return fastFallback("error", "muxer"); }
@@ -19461,7 +19487,7 @@ async function fastExportVideo(cfg){
       .catch(e => { audioErr = e; })
       .then(() => { audioDone = true; });
   };
-  let probeKey = [cfg.W + "x" + cfg.H, fmtSel.vCodec, fmtSel.avcFormat || "", fps].join("|");
+  let probeKey = [OW + "x" + OH, fmtSel.vCodec, fmtSel.avcFormat || "", fps].join("|");
   const cachedProbe = window.FAST_EXPORT_NO_PROBE_CACHE ? null : fastProbeCacheGet(probeKey);
   if (!window.FAST_EARLY_AUDIO_OFF && (cachedProbe || fastMinSpeed() < FAST_EXPORT.minSpeed)) { tAudio0 = performance.now(); audioJob = startAudio(); }
   const bail = async v => {
@@ -19473,12 +19499,13 @@ async function fastExportVideo(cfg){
   let tiles = null, scale = 1, pg = null;
   try {
     if (cfg.page) pg = await buildPageScore(cfg, layout);
-    else ({ tiles, scale } = await rasterizeScore(layout.SCORE_H));
+    else ({ tiles, scale } = await rasterizeScore(layout.SCORE_H, outK));
   } catch (e) { console.warn(e); return bail(fastFallback("error", e.message)); }
   if (cancelledNow()) return bail(true);
   const cv = document.createElement("canvas");
-  cv.width = cfg.W; cv.height = cfg.H;
+  cv.width = OW; cv.height = OH;
   const ctx = cv.getContext("2d", { alpha: false });
+  if (outK !== 1) ctx.setTransform(outK, 0, 0, outK, 0, 0);
   const drawAt = async songSec => {
     if (pg) {
       const pos = pagePosAt(pg, songSec);
@@ -19491,7 +19518,7 @@ async function fastExportVideo(cfg){
   //    之後每一格分開計時:畫畫面 / 從畫布取出影格 / 整格總時間,速度不夠時寫在原因裡,方便判斷卡在哪一步。
   //    取影格有兩種方法(直接從 canvas、先轉 ImageBitmap),Safari 上哪個快不一定,兩個都試、用快的。
   //    60fps 不夠快、30fps 夠快時改用 30fps
-  const encCfg = rate => ({ codec: fmtSel.vCodec, width: cfg.W, height: cfg.H, bitrate: exportBitrate(rate), framerate: rate, latencyMode: "realtime", ...(fmtSel.avcFormat ? { avc: { format: fmtSel.avcFormat } } : {}) });
+  const encCfg = rate => ({ codec: fmtSel.vCodec, width: OW, height: OH, bitrate: exportBitrate(rate, OH), framerate: rate, latencyMode: "realtime", ...(fmtSel.avcFormat ? { avc: { format: fmtSel.avcFormat } } : {}) });
   /* 從畫布取影格送進編碼器。bitmap:createImageBitmap 在呼叫的當下就把畫面定格,讀回的結果晚點才拿,
      所以最多 4 張同時在讀、不用等上一張讀回來就能畫下一格(2026-10:iPhone 讀回一格要 28ms、畫只要 0ms,
      一張一張等的話只有 0.54 倍速)。canvas:直接 new VideoFrame(canvas),本身就是同步的 */
@@ -19554,7 +19581,7 @@ async function fastExportVideo(cfg){
       fps = cachedProbe.fps || fps; frameSrc = cachedProbe.frameSrc || "canvas";
       probeInfo = cachedProbe.info + " · cached";
       console.info("快速匯出試編(記住的結果):" + fps + "fps " + probeInfo);
-      if (!window.FAST_EXPORT_FORCE && cachedProbe.speed < fastMinSpeed()) return bail(fastFallback("slow", probeInfo));
+      if (!window.FAST_EXPORT_FORCE && cachedProbe.speed < fastMinSpeed()) { if (outK !== 1) { await bail(); return fastExportVideo(cfg, true); } return bail(fastFallback("slow", probeInfo)); }
     } else {
     /* 試編拿不到 SPS/PPS(2026-10-17 iPhone X / iOS 16:「H.264 沒有 SPS/PPS(annexb)」→ 以前直接退回即時錄影、影片一格一格):
        H.264 才依序換 位元流格式(annexb → avc → 不指定)與 profile(High → Main → Baseline)再試,哪個拿得到設定資料就用哪個 */
@@ -19576,7 +19603,7 @@ async function fastExportVideo(cfg){
         tried.push(fmtSel.vCodec + " " + (fmtSel.avcFormat || "-"));
       }
     }
-    probeKey = [cfg.W + "x" + cfg.H, fmtSel.vCodec, fmtSel.avcFormat || "", fps].join("|");
+    probeKey = [OW + "x" + OH, fmtSel.vCodec, fmtSel.avcFormat || "", fps].join("|");
     if (exportCancelled) throw exportCancelError();
     // 取影格佔了大部分時間就試另一種方法
     if (r.speed < FAST_EXPORT.minSpeed && r.grab > r.per * 0.4) {
@@ -19587,11 +19614,11 @@ async function fastExportVideo(cfg){
     probeInfo = r.speed.toFixed(2) + "x · draw " + r.draw.toFixed(0) + "ms · grab " + r.grab.toFixed(0) + "ms (" + frameSrc + ") · total " + r.per.toFixed(0) + "ms · warm-up " + r.warm.toFixed(0) + "ms";
     console.info("快速匯出試編:" + fps + "fps " + probeInfo);
     // 60fps 不夠快就改 30fps(30fps 夠快,或 iPhone 這種即時錄影不能用的裝置一律改)
-    if (r.speed < FAST_EXPORT.minSpeed && fps > 30 && (r.speed * fps / 30 >= FAST_EXPORT.minSpeed || fastMinSpeed() < FAST_EXPORT.minSpeed)) { r.speed *= fps / 30; fps = 30; }
+    if (outK === 1 && r.speed < FAST_EXPORT.minSpeed && fps > 30 && (r.speed * fps / 30 >= FAST_EXPORT.minSpeed || fastMinSpeed() < FAST_EXPORT.minSpeed)) { r.speed *= fps / 30; fps = 30; }
     fastProbeCacheSet(probeKey, { speed: r.speed, frameSrc, fps, info: probeInfo });
-    if (!window.FAST_EXPORT_FORCE && r.speed < fastMinSpeed()) return bail(fastFallback("slow", probeInfo));
+    if (!window.FAST_EXPORT_FORCE && r.speed < (outK !== 1 ? FAST_EXPORT.minSpeed : fastMinSpeed())) { if (outK !== 1) { await bail(); return fastExportVideo(cfg, true); } return bail(fastFallback("slow", probeInfo)); }   // 1440p 太慢先改 1080p 再試
     }
-  } catch (e) { if (e.cancelled) return bail(cancelledNow()); console.warn(e); return bail(fastFallback("error", e.message)); }
+  } catch (e) { if (e.cancelled) return bail(cancelledNow()); console.warn(e); if (outK !== 1 && !exportCancelled) { await bail(); return fastExportVideo(cfg, true); } return bail(fastFallback("error", e.message)); }
   if (cancelledNow()) return bail(true);
   stopFastPrepTick();
   computeDrumPerformance(); pianoDynSync();   // 試編畫了鼓組面板,重算一次讓正式匯出從頭開始
@@ -19632,18 +19659,18 @@ async function fastExportVideo(cfg){
   try {
     const target = new Muxer.StreamTarget({ onData: (data, position) => out.write(data, position), chunked: true, chunkSize: 4 * 1048576 });
     muxer = new Muxer.Muxer(fmtSel.container === "mp4"
-      ? { target, video: { codec: fmtSel.muxV, width: cfg.W, height: cfg.H, frameRate: fps }, audio: { codec: fmtSel.muxA, numberOfChannels: 2, sampleRate: sr }, fastStart: false, firstTimestampBehavior: "offset" }
-      : { target, video: { codec: fmtSel.muxV, width: cfg.W, height: cfg.H, frameRate: fps }, audio: { codec: fmtSel.muxA, numberOfChannels: 2, sampleRate: sr }, firstTimestampBehavior: "offset" });
+      ? { target, video: { codec: fmtSel.muxV, width: OW, height: OH, frameRate: fps }, audio: { codec: fmtSel.muxA, numberOfChannels: 2, sampleRate: sr }, fastStart: false, firstTimestampBehavior: "offset" }
+      : { target, video: { codec: fmtSel.muxV, width: OW, height: OH, frameRate: fps }, audio: { codec: fmtSel.muxA, numberOfChannels: 2, sampleRate: sr }, firstTimestampBehavior: "offset" });
     // 聲音檢查用:最大聲的 2 秒(聲音算好之後才找,見下面),記下那段的已編碼聲音與原本的音量
     let vwT0 = -1, vwT1 = -1, srcSeg = null;
     const vChunks = [];
     const audioTap = (raw, ts, d) => { const t = ts / 1e6; if (t >= vwT0 - 0.05 && t <= vwT1) { const c = raw.slice(); if (window.FAST_EXPORT_BREAK_AUDIO) c.fill(0); vChunks.push({ raw: c, ts, dur: d }); } };   // BREAK_AUDIO:測試用,模擬解不出聲音
-    const onVideo = muxVideoChunkFn(muxer, fmtSel, cfg.W, cfg.H, fps), onAudio = muxAudioChunkFn(muxer, fmtSel, sr, audioTap);
+    const onVideo = muxVideoChunkFn(muxer, fmtSel, OW, OH, fps), onAudio = muxAudioChunkFn(muxer, fmtSel, sr, audioTap);
     venc = new VideoEncoder({ output: (c, m) => { try { onVideo(c, m); } catch (e) { encErr = encErr || e; } }, error: e => { encErr = e; } });
     venc.configure(encCfg(fps));
     if (!viaRec) {
       aenc = new AudioEncoder({ output: (c, m) => { try { onAudio(c, m); } catch (e) { encErr = encErr || e; } }, error: e => { encErr = e; } });
-      aenc.configure({ codec: fmtSel.aCodec, sampleRate: sr, numberOfChannels: 2, bitrate: FAST_EXPORT.audioBitrate });
+      aenc.configure({ codec: fmtSel.aCodec, sampleRate: sr, numberOfChannels: 2, bitrate: fmtSel.aBitrate || FAST_EXPORT.audioBitrate });
     }
     const nFrames = Math.ceil(dur * fps), keyEvery = Math.round(fps * FAST_EXPORT.keyEverySec);
     feeder = makeFeeder(frameSrc, venc);
@@ -19759,9 +19786,9 @@ async function fastExportVideo(cfg){
   }
   const blob = out.toBlob(fmtSel.container === "mp4" ? "video/mp4" : "video/webm");
   const rangeTag = cfg.startSec != null ? "-" + fmt(rangeStart).replace(":","m") + "s-" + fmt(rangeEnd).replace(":","m") + "s" : "";
-  const fileName = "scrollscore-" + cfg.W + "x" + cfg.H + rangeTag + "." + fmtSel.ext;
+  const fileName = "scrollscore-" + OW + "x" + OH + rangeTag + "." + fmtSel.ext;
   // 完成訊息只寫大小、格式、用時(2026-10-17 使用者:檢查數值拿掉);各段數值照樣印在 console,出問題時看得到
-  lastExportDetail = [exportTimeDetail(), fps + "fps " + cfg.W + "×" + cfg.H, fastFrameNote, fastAudioRetry, fastAudioHealth, fastVerifyNote].map(x => (x || "").replace(/^ · /, "")).filter(Boolean).join(" · ");
+  lastExportDetail = [exportTimeDetail(), fps + "fps " + OW + "×" + OH, fastFrameNote, fastAudioRetry, fastAudioHealth, fastVerifyNote].map(x => (x || "").replace(/^ · /, "")).filter(Boolean).join(" · ");
   console.info("快速匯出完成:" + lastExportDetail);
   setStatus(T("exportComplete", { mb: (blob.size/1048576).toFixed(1), fmt: mimeLabel(fmtSel.mime) }) + exportTimeNote());
   deliverExportedVideo(blob, fileName, fmtSel.mime);
