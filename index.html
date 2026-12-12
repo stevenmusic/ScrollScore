@@ -4023,6 +4023,136 @@ function tightenChordAccidentals(t){
 /* 兩個譜表中間的文字(使用者 2026-10:「rall. 應該在兩個譜表中間,不能偏一邊」):OSMD 把上譜表的「下方」記號貼著上譜表放、
    下譜表的「上方」記號貼著下譜表放。鋼琴譜慣例是兩譜表中間的文字/力度置中。畫完後:每個這樣的文字,在它左右範圍內找出兩個譜表之間
    真正空著的一段(避開音符、符桿、加線、圓滑線、其他文字),放得下就移到那段的正中間;同一個位置疊了好幾個記號時不動(照 OSMD 疊法) */
+/* 鋼琴譜兩個譜表中間的力度記號與漸強漸弱放在同一條水平線上(使用者 2026-12:「兩個都改好」——專業排版檢查時發現
+   〈The Entertainer〉第 8 小節的漸弱 + p 掉得比第 6 小節的漸強 + f 低很多)。Gould《Behind Bars》:鍵盤音樂兩手共用的力度記號
+   放在兩個譜表正中間。OSMD 只把相距 2 格以內的力度記號對齊,各組的高度照各自底下的音符決定,所以一組高一組低。
+   這裡把同一樂器上下兩譜表之間的力度字(f、p…)與髮夾(漸強/漸弱楔形)照位置串成一組(相距 DYN_ALIGN.chain 格以內),
+   整組一起往兩譜表正中間移;中間碰到音符/符尾/圓滑線就停在最靠近中間又不碰的位置(留 DYN_ALIGN.pad 格),都不行照原位。 */
+/* 上下兩個譜表算不算同一位鍵盤手(兩譜表中間的記號共用):同一個樂器,或樂器名稱拿掉左右手字樣後一樣
+   (有的檔案把大譜表存成「piano (right)」「piano (left)」兩個樂器),或兩個都是鍵盤類樂器名稱 */
+const KEYBOARD_NAME_RE = /piano|pf\b|pno|klavier|clavier|keyboard|organ|orgel|harpsichord|cembalo|celesta|harp|鋼琴|钢琴|ピアノ|風琴|豎琴/i;
+function staffPairShared(up, dn){
+  const a = up.ParentStaff.ParentInstrument, b = dn.ParentStaff.ParentInstrument;
+  if (a === b) return true;
+  const nm = i => String((i && (i.Name || i.NameLabel && i.NameLabel.text)) || "").toLowerCase();
+  const base = s => s.replace(/[()\[\].:]/g, " ").replace(/\b(right|left|rh|lh|r h|l h|upper|lower|treble|bass|1|2|i|ii)\b|右手|左手|上|下/g, " ").replace(/\s+/g, " ").trim();
+  const na = nm(a), nb = nm(b);
+  if (!na || !nb) return false;
+  if (base(na) && base(na) === base(nb)) return true;
+  return KEYBOARD_NAME_RE.test(na) && KEYBOARD_NAME_RE.test(nb);
+}
+const DYN_ALIGN = { on: true, chain: 3, pad: 0.4, step: 1 };
+function alignDynamicsBetweenStaves(o, root){
+  if (!DYN_ALIGN.on) return 0;
+  try {
+    const svg = (root || $("score")).querySelector("svg");
+    if (!svg || !o || !o.GraphicSheet) return 0;
+    const tr = el => { const m = /translate\(\s*([-\d.]+)[ ,]+([-\d.]+)/.exec(el.getAttribute("transform") || ""); return m ? [parseFloat(m[1]), parseFloat(m[2])] : [0, 0]; };
+    // 髮夾的兩條線:<g class="vf-line"><path d="M x y L x y"> 照起點座標找回來
+    const linePaths = [...svg.querySelectorAll(".vf-line path")].map(p => { const m = /^\s*M\s*([-\d.e]+)[ ,]+([-\d.e]+)/.exec(p.getAttribute("d") || ""); return m ? { p, x: +m[1], y: +m[2], used: false } : null; }).filter(Boolean);
+    const texts = [...svg.querySelectorAll("text")];
+    const groups = new Map();   // 譜表間隙 → 這個間隙裡的力度記號
+    let staffs = [];
+    for (const page of o.GraphicSheet.MusicPages) for (const sys of page.MusicSystems) {
+      const SL = sys.StaffLines;
+      for (const sl of SL) staffs.push({ x: sl.PositionAndShape.AbsolutePosition.x * 10, y: sl.PositionAndShape.AbsolutePosition.y * 10, w: (sl.PositionAndShape.Size.width || 1e7) * 10, h: 40 });
+      for (let i = 0; i < SL.length; i++) for (const ae of SL[i].AbstractExpressions || []) {
+        const src = ae.SourceExpression; if (!src) continue;
+        const below = ae.Placement === 1, above = ae.Placement === 0;
+        const up = below && i + 1 < SL.length ? SL[i] : above && i > 0 ? SL[i - 1] : null;
+        const dn = below && i + 1 < SL.length ? SL[i + 1] : above && i > 0 ? SL[i] : null;
+        if (!up || !dn || !staffPairShared(up, dn)) continue;
+        const key = up.PositionAndShape.AbsolutePosition.y + "|" + sys.Id + "|" + i;
+        const gapTop = (up.PositionAndShape.AbsolutePosition.y + 4) * 10, gapBot = dn.PositionAndShape.AbsolutePosition.y * 10;
+        let nodes = [], box = null, ref = null;
+        if ("DynEnum" in src) {
+          const L = ae.Label || ae.label;
+          if (!L || !L.SVGNode || !L.SVGNode.getBBox) continue;
+          const b = L.SVGNode.getBBox(), str = L.SVGNode.textContent;
+          // OSMD 同一個字有時畫兩份(位置一樣),一起移
+          nodes = [L.SVGNode, ...texts.filter(t => !L.SVGNode.contains(t) && t.textContent === str && (() => { const c = t.getBBox(); return Math.abs(c.x - b.x) < 0.5 && Math.abs(c.y - b.y) < 0.5; })()).map(t => t.parentNode && t.parentNode.classList && t.parentNode.classList.contains("vf-text") ? t.parentNode : t)];
+          box = { x: b.x, y: b.y + b.height * 0.22, w: b.width, h: b.height * 0.73 };   // 扣掉字型上下留白
+          ref = box.y + box.h / 2;
+        } else if (ae.lines && ae.lines.length && "isWedge" in src) {
+          const sp = SL[i].PositionAndShape.AbsolutePosition;
+          for (const ln of ae.lines) {
+            const sx = (sp.x + ln.Start.x) * 10, sy = (sp.y + ln.Start.y) * 10;
+            const hit = linePaths.find(q => !q.used && Math.abs(q.x - sx) < 0.6 && Math.abs(q.y - sy) < 0.6);
+            if (hit) { hit.used = true; nodes.push(hit.p); }
+          }
+          if (nodes.length !== ae.lines.length) continue;
+          const bs = nodes.map(n => n.getBBox());
+          const x0 = Math.min(...bs.map(b => b.x)), x1 = Math.max(...bs.map(b => b.x + b.width)), y0 = Math.min(...bs.map(b => b.y)), y1 = Math.max(...bs.map(b => b.y + b.height));
+          box = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; ref = (y0 + y1) / 2;
+        } else continue;
+        if (nodes.some(n => tr(n)[1] !== 0)) continue;   // 已經被別的步驟移過
+        if (!groups.has(key)) groups.set(key, { gapTop, gapBot, items: [] });
+        groups.get(key).items.push({ nodes, box, ref });
+      }
+    }
+    if (!groups.size) return 0;
+    const own = new Set();
+    for (const g of groups.values()) for (const it of g.items) for (const n of it.nodes) own.add(n);
+    const obs = [];
+    for (const el of svg.querySelectorAll("path, text, rect, line, polygon, polyline, ellipse, circle")) {
+      if ([...own].some(n => n === el || n.contains(el))) continue;
+      let b; try { b = el.getBBox(); } catch (e) { continue; }
+      if (!b || (b.width < 0.01 && b.height < 0.01)) continue;
+      if (b.height < 1.6 && b.width > 40) continue;   // 譜線(下面整片加)
+      if (b.width < 2.2 && b.height > 30 && el.tagName.toLowerCase() === "rect") continue;   // 小節線
+      const t = tr(el);
+      if (el.tagName.toLowerCase() === "text") { const desc = /[gjpqyf,;]/.test(el.textContent); obs.push({ x: b.x + t[0], y: b.y + t[1] + b.height * 0.22, w: b.width, h: b.height * (desc ? 0.73 : 0.6), el: null }); continue; }
+      obs.push({ x: b.x + t[0], y: b.y + t[1], w: b.width, h: b.height, el, dx: t[0], dy: t[1] });
+    }
+    for (const st of staffs) obs.push({ x: st.x, y: st.y, w: st.w, h: st.h, el: null });
+    const clear = R => {
+      for (const ob of obs) {
+        if (ob.x > R.x + R.w || ob.x + ob.w < R.x || ob.y > R.y + R.h || ob.y + ob.h < R.y) continue;
+        if (!ob.el) return false;
+        const el = ob.el;
+        if (el.tagName.toLowerCase() === "path" && el.getTotalLength && (ob.w > R.w * 1.5 || ob.h > R.h * 1.5)) {   // 圓滑線等大曲線:沿線取點
+          const L = el.getTotalLength(), step = Math.max(0.5, L / 1500);
+          for (let t = 0; t <= L; t += step) { const p = el.getPointAtLength(t), x = p.x + ob.dx, y = p.y + ob.dy; if (x > R.x && x < R.x + R.w && y > R.y && y < R.y + R.h) return false; }
+          continue;
+        }
+        return false;
+      }
+      return true;
+    };
+    const pad = DYN_ALIGN.pad * 10;
+    let moved = 0;
+    for (const g of groups.values()) {
+      const its = g.items.sort((a, b) => a.box.x - b.box.x);
+      const chains = [];
+      for (const it of its) {
+        const c = chains[chains.length - 1];
+        if (c && it.box.x - c.x1 <= DYN_ALIGN.chain * 10) { c.items.push(it); c.x1 = Math.max(c.x1, it.box.x + it.box.w); }
+        else chains.push({ items: [it], x1: it.box.x + it.box.w });
+      }
+      const mid = (g.gapTop + g.gapBot) / 2;
+      for (const c of chains) {
+        // 每一個(力度字、髮夾)各自對到正中間:同一串裡的 f/p 跟髮夾在同一條水平線上(OSMD 原本把字放得比髮夾低/高)
+        const d0 = c.items.map(it => mid - it.ref);
+        if (d0.every(d => Math.abs(d) < 1)) continue;
+        const ok = f => c.items.every((it, j) => clear({ x: it.box.x - pad, y: it.box.y + d0[j] * f - pad, w: it.box.w + 2 * pad, h: it.box.h + 2 * pad }));
+        // 從正中間往原位找,第一個不碰的
+        const n = Math.max(1, Math.ceil(Math.max(...d0.map(Math.abs)) / (DYN_ALIGN.step * 10)));
+        let best = null;
+        for (let k = 0; k < n; k++) { const f = 1 - k / n; if (ok(f)) { best = f; break; } }
+        if (best == null) continue;
+        c.items.forEach((it, j) => {
+          const dy = d0[j] * best;
+          if (Math.abs(dy) >= 0.3) for (const nd of it.nodes) nd.setAttribute("transform", `translate(0 ${dy.toFixed(2)})`);
+          obs.push({ x: it.box.x, y: it.box.y + dy, w: it.box.w, h: it.box.h, el: null });
+        });
+        moved++;
+      }
+      // 沒有動的力度字也標起來,不讓 centerBetweenStaffLabels 單獨移開(會跟髮夾分家)
+      for (const it of g.items) it.nodes.forEach(nd => nd.dataset && (nd.dataset.dynAlign = "1"));
+    }
+    return moved;
+  } catch (e) { console.warn("alignDynamicsBetweenStaves", e); return 0; }
+}
 function centerBetweenStaffLabels(o, root){
   try {
     const svg = (root || $("score")).querySelector("svg");
@@ -4033,10 +4163,11 @@ function centerBetweenStaffLabels(o, root){
       for (let i = 0; i < SL.length; i++) for (const ae of SL[i].AbstractExpressions || []) {
         const L = ae.Label || ae.label;
         if (!L || !L.SVGNode || !L.SVGNode.getBBox) continue;
+        if (L.SVGNode.dataset && L.SVGNode.dataset.dynAlign) continue;   // 力度記號由 alignDynamicsBetweenStaves 整組處理
         const below = ae.Placement === 1, above = ae.Placement === 0;
         const up = below && i + 1 < SL.length ? SL[i] : above && i > 0 ? SL[i - 1] : null;
         const dn = below && i + 1 < SL.length ? SL[i + 1] : above && i > 0 ? SL[i] : null;
-        if (!up || !dn || up.ParentStaff.ParentInstrument !== dn.ParentStaff.ParentInstrument) continue;
+        if (!up || !dn || !staffPairShared(up, dn)) continue;
         items.push({ node: L.SVGNode, gapTop: (up.PositionAndShape.AbsolutePosition.y + 4) * 10, gapBot: dn.PositionAndShape.AbsolutePosition.y * 10 });
       }
     }
@@ -4560,6 +4691,55 @@ function spaceTempoMarks(root){
   }
   return n;
 }
+/* 速度文字與節拍器記號放同一行(使用者 2026-12:「兩個都改好」——專業排版檢查時發現 Clementi 小奏鳴曲「♩ = 156」疊在「Allegro」上面一層):
+   印刷慣例(Gould《Behind Bars》、Henle/Bärenreiter)是一行「**Allegro** ♩ = 156」。OSMD 把速度文字(粗體 <words>)與 <metronome> 畫成
+   兩個東西、上下疊。畫完後:每個節拍器記號(.vf-stavetempo)找上下相鄰(間距 ≤ TEMPO_INLINE.gapY 格;〈The Entertainer〉「Not fast」與「♩ = 72」差 3 格)、左右有重疊的粗體文字,
+   把節拍器記號移到文字右邊 TEMPO_INLINE.gapX 格、等號後的數字跟文字同一條底線;移過去會碰到東西就照原位。 */
+const TEMPO_INLINE = { on: true, gapX: 0.8, gapY: 4, pad: 0.2 };
+function inlineTempoMarks(root){
+  if (!TEMPO_INLINE.on) return 0;
+  try {
+    const svg = (root || $("score")).querySelector("svg"); if (!svg) return 0;
+    const tr = el => { let x = 0, y = 0; for (let e = el; e && e !== svg; e = e.parentNode) { const m = /translate\(\s*([-\d.]+)[ ,]+([-\d.]+)/.exec((e.getAttribute && e.getAttribute("transform")) || ""); if (m) { x += +m[1]; y += +m[2]; } } return [x, y]; };
+    const box = el => { const b = el.getBBox(), t = tr(el); return { x: b.x + t[0], y: b.y + t[1], w: b.width, h: b.height }; };
+    const hit = (a, b) => !(a.x > b.x + b.w || a.x + a.w < b.x || a.y > b.y + b.h || a.y + a.h < b.y);
+    let n = 0;
+    for (const g of svg.querySelectorAll(".vf-stavetempo")) {
+      if (g.dataset.tempoInline || g.getAttribute("transform")) continue;
+      const bpm = g.querySelector(".vf-bpm text"); if (!bpm) continue;
+      const G = box(g);
+      // 粗體文字:不是力度、不是段落記號、不是小節號
+      let best = null;
+      for (const t of svg.querySelectorAll("text")) {
+        if (g.contains(t) || !/bold/i.test(t.getAttribute("font-weight") || "") || /italic/i.test(t.getAttribute("font-style") || "")) continue;
+        if (t.closest(".ss-reh") || !/[A-Za-z\u00C0-\u024F\u3040-\u30FF\u4E00-\u9FFF]{2}/.test(t.textContent)) continue;
+        const B = box(t);
+        if (B.x > G.x + G.w || B.x + B.w < G.x - 20) continue;   // 左右要重疊(或差 2 格內)
+        const gap = B.y >= G.y ? B.y - (G.y + G.h) : G.y - (B.y + B.h);
+        if (gap > TEMPO_INLINE.gapY * 10 || gap < -G.h * 0.5) continue;
+        if (!best || Math.abs(B.x - G.x) < Math.abs(best.B.x - G.x)) best = { t, B };
+      }
+      if (!best) continue;
+      const tb = parseFloat(best.t.getAttribute("y")) + tr(best.t)[1], bb = parseFloat(bpm.getAttribute("y")) + tr(bpm)[1];
+      if (!isFinite(tb) || !isFinite(bb)) continue;
+      const dx = best.B.x + best.B.w + TEMPO_INLINE.gapX * 10 - G.x, dy = tb - bb;
+      const R = { x: G.x + dx - TEMPO_INLINE.pad * 10, y: G.y + dy - TEMPO_INLINE.pad * 10, w: G.w + TEMPO_INLINE.pad * 20, h: G.h + TEMPO_INLINE.pad * 20 };
+      let ok = true;
+      for (const el of svg.querySelectorAll("path, text, rect, line, polygon, polyline, ellipse, circle")) {
+        if (g.contains(el) || el === best.t || best.t.parentNode === el) continue;
+        let b; try { b = box(el); } catch (e) { continue; }
+        if (!b.w && !b.h) continue;
+        if (b.h < 1.6 && b.w > 40) continue;   // 譜線
+        if (el.tagName.toLowerCase() === "text") { b = { x: b.x, y: b.y + b.h * 0.22, w: b.w, h: b.h * 0.6 }; }
+        if (hit(R, b)) { ok = false; break; }
+      }
+      if (!ok) continue;
+      g.setAttribute("transform", `translate(${dx.toFixed(2)} ${dy.toFixed(2)})`);
+      g.dataset.tempoInline = "1"; n++;
+    }
+    return n;
+  } catch (e) { console.warn("inlineTempoMarks", e); return 0; }
+}
 function extendLedgerLineStems(root){
   const svg = (root || $("score")).querySelector("svg");
   if (!svg) return;
@@ -4940,8 +5120,10 @@ async function renderScore(xmlText){
   spaceTempoMarks();    // 「♩ = 56」等號前空一格
   roundRehearsalBoxes();
   tagChordSymbols(osmd);
+  alignDynamicsBetweenStaves(osmd, $("score"));
   centerBetweenStaffLabels(osmd, $("score"));
   avoidExpressionOverlap(osmd, $("score"));
+  inlineTempoMarks($("score"));   // 「Allegro ♩ = 156」同一行
   drawWordDashes(osmd, $("score"), finalXml);
   extendLedgerLineStems(); // OSMD符桿長度是固定值,不會因為加線音符離譜表遠就自動加長,這裡渲染完手動補上
   avoidMeasureNumberOverlap(osmd, $("score"));
@@ -18274,8 +18456,10 @@ async function renderPageOsmd(contentW, sp){
   spaceTempoMarks(host);
   roundRehearsalBoxes(host);
   tagChordSymbols(o);
+  alignDynamicsBetweenStaves(o, host);
   centerBetweenStaffLabels(o, host);
   avoidExpressionOverlap(o, host);
+  inlineTempoMarks(host);
   drawWordDashes(o, host, lastRenderedXml);
   extendLedgerLineStems(host);
   avoidMeasureNumberOverlap(o, host);
