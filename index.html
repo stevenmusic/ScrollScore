@@ -1154,7 +1154,7 @@ body.score-loaded.header-export-hidden #exportHdrBtn{display:none}
         <li><b data-i18n="creditPiano">鋼琴音色</b> Accurate-Salamander Grand Piano V6.2 (Chisato Yamauchi), based on Salamander Grand Piano V3 by Alexander Holm — <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a></li>
         <li><b data-i18n="creditDrums">鼓組音色</b> Naked Drums by Wilkinson Audio <span style="white-space:nowrap">(SFZ edition by kinwie)</span> — <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></li>
         <li><b data-i18n="creditHall">音樂廳殘響與房間聲</b> <a href="https://zenodo.org/records/4116247" target="_blank" rel="noopener">Open Database of Spatial Room Impulse Responses at Detmold University of Music</a> (S. V. Amengual Garí, B. Şahin, D. Eddy, M. Kob) — <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></li>
-        <li><b data-i18n="creditScore">樂譜顯示</b> <a href="https://github.com/opensheetmusicdisplay/opensheetmusicdisplay" target="_blank" rel="noopener">OpenSheetMusicDisplay</a> (BSD‑3‑Clause), VexFlow (MIT)</li>
+        <li><b data-i18n="creditScore">樂譜顯示</b> <a href="https://github.com/opensheetmusicdisplay/opensheetmusicdisplay" target="_blank" rel="noopener">OpenSheetMusicDisplay</a> (BSD‑3‑Clause), VexFlow (MIT); <a href="https://github.com/steinbergmedia/bravura" target="_blank" rel="noopener">Bravura</a> (Steinberg, SIL OFL 1.1, noteheads)</li>
         <li><b data-i18n="creditGp">Guitar Pro 匯入</b> <a href="https://github.com/CoderLine/alphaTab" target="_blank" rel="noopener">alphaTab</a> (MPL-2.0)</li>
         <li><b data-i18n="creditZip">壓縮樂譜(.mxl)</b> <a href="https://github.com/Stuk/jszip" target="_blank" rel="noopener">JSZip</a> (MIT)</li>
         <li><b data-i18n="creditMux">影片封裝</b> <a href="https://github.com/Vanilagy/mp4-muxer" target="_blank" rel="noopener">mp4-muxer</a>, <a href="https://github.com/Vanilagy/webm-muxer" target="_blank" rel="noopener">webm-muxer</a> (MIT)</li>
@@ -4435,6 +4435,91 @@ function roundRehearsalBoxes(root){
     }
   }
 }
+// 符頭換成 Bravura 的輪廓(使用者 2026-12:「常常覺得音符形狀太圓,不夠橢圓」→ 選 A)。
+// OSMD 2.0 只內建舊版 VexFlow 字型(Gonville 系,符頭高 1.05 格、長短軸比 1.37);設 DefaultVexFlowNoteFont="bravura" 沒有作用。
+// Bravura(Steinberg / Dorico 預設,SMuFL 標準字型,SIL OFL 1.1)符頭高剛好 1 格、長短軸比 1.46。
+// 畫完後找出舊字型的實心/二分/全音符符頭路徑(比對輪廓的每個端點,倚音等縮小的也認得),照同一個位置與縮放換成 Bravura:
+// 寬度對齊舊字型(符桿接在原本的位置,差 ≤ 2%),高度照 Bravura 真實比例(1 格)
+const BRAVURA_HEADS = {
+  on: true,
+  sp: 373 / 1.047,   // 舊字型 1 格 = 幾個輪廓單位(實心符頭高 373 單位 = 1.047 格)
+  glyphs: [
+    { old: "m 262 186 b 273 186 266 186 272 186 b 274 186 273 186 274 186 b 285 186 274 186 280 186 b 428 48 375 181 428 122 b 386 -68 428 12 416 -29 b 155 -187 329 -145 236 -187 b 12 -111 92 -187 38 -162 b 0 -51 4 -91 0 -72 b 262 186 0 58 122 179",
+      bra: "m 140 -180 b 425 60 268 -180 425 -62 b 285 180 425 134 367 180 b 0 -60 127 180 0 63 b 140 -180 0 -135 62 -180 z", h: 360 },
+    { old: "m 262 186 b 273 186 266 186 272 186 b 274 186 273 186 274 186 b 285 186 274 186 280 186 b 428 48 375 181 428 122 b 386 -68 428 12 416 -29 b 155 -187 329 -145 236 -187 b 12 -111 92 -187 38 -162 b 0 -51 4 -91 0 -72 b 262 186 0 58 122 179 m 366 131 b 352 134 362 133 357 134 b 219 81 321 134 269 115 b 47 -111 126 23 50 -62 b 47 -112 47 -111 47 -112 b 77 -136 47 -129 58 -136 b 264 -45 118 -136 194 -101 b 382 109 336 12 382 76 b 366 131 382 120 377 129",
+      bra: "m 140 -180 b 425 60 377 -180 425 13 b 282 180 425 134 366 180 b 0 -60 68 180 0 14 b 140 -180 0 -137 60 -180 z m 108 -125 b 50 -92 78 -125 60 -109 b 42 -63 46 -84 42 -73 b 318 121 42 7 251 121 b 372 91 346 121 361 108 b 380 63 376 82 380 73 b 108 -125 380 1 177 -125 z", h: 360 },
+    { old: "m 274 184 b 307 186 285 186 296 186 b 616 22 465 186 597 116 b 619 -1 617 13 619 5 b 308 -187 619 -104 483 -187 b 0 -1 133 -187 0 -102 b 5 36 0 11 1 23 b 274 184 29 115 141 176 m 289 161 b 272 162 284 162 277 162 b 171 41 209 162 171 108 b 205 -73 171 5 182 -34 b 345 -163 243 -133 298 -163 b 436 -98 385 -163 420 -142 b 446 -43 443 -80 446 -62 b 289 161 446 47 377 147",
+      bra: "m 311 180 b 0 3 120 180 0 101 b 297 -180 0 -94 82 -180 b 608 3 533 -180 608 -98 b 311 180 608 105 445 180 z m 160 91 b 274 148 176 141 229 148 b 452 -45 373 148 452 42 b 386 -141 452 -89 433 -130 b 341 -147 372 -145 356 -147 b 206 -72 289 -147 236 -112 b 156 56 177 -39 156 10 b 160 91 156 68 157 79 z", h: 360 },
+  ],
+};
+let _bravuraPrep = null;
+function bravuraPrep(){
+  if (_bravuraPrep) return _bravuraPrep;
+  const parse = o => {   // VexFlow 輪廓:m x y / b x y x1 y1 x2 y2(終點在前)/ z
+    const t = o.trim().split(/\s+/), cmds = [];
+    for (let i = 0; i < t.length;) {
+      const c = t[i++];
+      if (c === "m") { cmds.push({ c, p: [+t[i], +t[i + 1]] }); i += 2; }
+      else if (c === "b") { cmds.push({ c, p: [+t[i], +t[i + 1]], c1: [+t[i + 2], +t[i + 3]], c2: [+t[i + 4], +t[i + 5]] }); i += 6; }
+      else if (c === "z") cmds.push({ c });
+    }
+    return cmds;
+  };
+  const ext = cmds => { const xs = [], ys = []; for (const k of cmds) for (const q of [k.p, k.c1, k.c2]) if (q) { xs.push(q[0]); ys.push(q[1]); } return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
+  _bravuraPrep = BRAVURA_HEADS.glyphs.map(g => {
+    const old = parse(g.old), bra = parse(g.bra), eo = ext(old), eb = ext(bra);
+    const kx = (eo.x1 - eo.x0) / (eb.x1 - eb.x0), ky = BRAVURA_HEADS.sp / g.h;
+    const oyc = (eo.y0 + eo.y1) / 2, byc = (eb.y0 + eb.y1) / 2;
+    const map = q => [eo.x0 + (q[0] - eb.x0) * kx, oyc + (q[1] - byc) * ky];
+    return {
+      pts: old.filter(k => k.p).map(k => k.p),
+      subs: old.filter(k => k.c === "m").length,
+      bra: bra.map(k => ({ c: k.c, p: k.p && map(k.p), c1: k.c1 && map(k.c1), c2: k.c2 && map(k.c2) })),
+    };
+  });
+  return _bravuraPrep;
+}
+function bravuraNoteheads(root){
+  if (!BRAVURA_HEADS.on) return 0;
+  const svg = (root || $("score")).querySelector("svg");
+  if (!svg) return 0;
+  const G = bravuraPrep();
+  let n = 0;
+  for (const path of svg.querySelectorAll(".vf-notehead path")) {
+    const d = path.getAttribute("d");
+    if (!d || path.dataset.bravura) continue;
+    // SVG 路徑的端點(M/L/C 的最後一組座標);開頭常有一個單獨的 M(輪廓原點),跳過
+    const segs = d.match(/[MLCZ][^MLCZ]*/gi) || [];
+    const pts = []; let subs = 0;
+    for (let i = 0; i < segs.length; i++) {
+      const c = segs[i][0].toUpperCase();
+      const nums = (segs[i].slice(1).match(/-?[\d.]+(?:e-?\d+)?/gi) || []).map(Number);
+      if (c === "Z" || nums.length < 2) continue;
+      if (c === "M" && i + 1 < segs.length && segs[i + 1][0].toUpperCase() === "M") continue;
+      if (c === "M") subs++;
+      pts.push([nums[nums.length - 2], nums[nums.length - 1]]);
+    }
+    for (const g of G) {
+      if (pts.length !== g.pts.length || subs !== g.subs) continue;
+      // 解出縮放 s 與原點:svgX = ox + x·s、svgY = oy − y·s(用第一點與最遠的一點)
+      let far = 1, best = 0;
+      for (let i = 1; i < g.pts.length; i++) { const dd = Math.hypot(g.pts[i][0] - g.pts[0][0], g.pts[i][1] - g.pts[0][1]); if (dd > best) { best = dd; far = i; } }
+      const dxg = g.pts[far][0] - g.pts[0][0];
+      if (!dxg) continue;
+      const s = (pts[far][0] - pts[0][0]) / dxg;
+      if (!(s > 0)) continue;
+      const ox = pts[0][0] - g.pts[0][0] * s, oy = pts[0][1] + g.pts[0][1] * s;
+      const tol = Math.max(0.05, best * s * 0.01);
+      if (!g.pts.every((q, i) => Math.abs(ox + q[0] * s - pts[i][0]) <= tol && Math.abs(oy - q[1] * s - pts[i][1]) <= tol)) continue;
+      const P = q => (ox + q[0] * s).toFixed(2) + " " + (oy - q[1] * s).toFixed(2);
+      path.setAttribute("d", g.bra.map(k => k.c === "m" ? "M" + P(k.p) : k.c === "b" ? "C" + P(k.c1) + " " + P(k.c2) + " " + P(k.p) : "Z").join(""));
+      path.dataset.bravura = "1";
+      n++;
+      break;
+    }
+  }
+  return n;
+}
 function extendLedgerLineStems(root){
   const svg = (root || $("score")).querySelector("svg");
   if (!svg) return;
@@ -4810,6 +4895,7 @@ async function renderScore(xmlText){
   if (osmd.EngravingRules.RenderPedals && scoreLayoutTooTall()) { osmd.EngravingRules.RenderPedals = false; crossArp.single.clear(); crossArp.strokes.clear(); osmd.render(); }
   for (let k = 0; k < LYRIC_FIT.iters && widenMeasuresForLyrics(osmd); k++) { crossArp.single.clear(); crossArp.strokes.clear(); osmd.render(); }
   if (finalXml.includes('id="gp-hide-clef-octave"')) hideClefOctaveMarks();
+  bravuraNoteheads();   // 符頭換成 Bravura 的輪廓(比較橢圓)
   roundRehearsalBoxes();
   tagChordSymbols(osmd);
   centerBetweenStaffLabels(osmd, $("score"));
@@ -18141,6 +18227,7 @@ async function renderPageOsmd(contentW, sp){
   installCrossStaffArpeggio(); crossArp.single.clear(); crossArp.strokes.clear(); o.render();
   for (let k = 0; k < LYRIC_FIT.iters && widenMeasuresForLyrics(o); k++) { crossArp.single.clear(); crossArp.strokes.clear(); o.render(); }
   if (lastRenderedXml.includes('id="gp-hide-clef-octave"')) hideClefOctaveMarks(host);
+  bravuraNoteheads(host);
   roundRehearsalBoxes(host);
   tagChordSymbols(o);
   centerBetweenStaffLabels(o, host);
