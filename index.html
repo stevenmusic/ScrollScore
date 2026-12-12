@@ -5162,58 +5162,98 @@ function engraveHeavyBarlines(svg){
     .filter(p => p.getAttribute("fill") !== "#00000000")
     .map(p => { try { const b = p.getBBox(); const m = (p.getAttribute("transform") || "").match(/translate\(([-\d.]+)/); const dx = m ? +m[1] : 0;
       return { l: b.x + dx, r: b.x + b.width + dx, t: b.y, u: b.y + b.height }; } catch (e) { return null; } }).filter(Boolean));
-  // 先每條粗線各自量(細線、反覆點、離音符多遠),同一個位置(各譜表 + 跨譜表連接線)用同一組數字,上下才對齊
+  // 先每條粗線各自量(細線、反覆點、離音符多遠),同一個位置(各譜表 + 跨譜表連接線)用同一組數字,上下才對齊。
+  // 三種:結尾型(細 粗,粗線右緣不動)、開頭型(粗 細,左緣不動)、前後反覆連在一起(細 粗 細,粗線中心不動、兩邊各加粗一半)
   const items = [];
   for (const T of rects) {
     if (!(T.w > 2) || T.r.dataset.hb) continue;
     const tl = T.x - T.sw / 2, tr = T.x + T.w + T.sw / 2;   // 看得到的左右緣
     // 同一高度、在旁邊(不是被粗線蓋住的前一小節小節線)的細線
     const thin = rects.filter(o => o !== T && o.w < 2 && Math.abs(o.y - T.y) < 0.5 && Math.abs(o.h - T.h) < 0.5)
-      .map(o => ({ o, l: o.x - o.sw / 2, r: o.x + o.w + o.sw / 2 }))
-      .filter(t => (t.r <= tl + 0.2 && tl - t.r < 6) || (t.l >= tr - 0.2 && t.l - tr < 6));
-    if (thin.length !== 1) continue;
-    const t = thin[0], endType = t.r <= tl + 0.2;   // 細線在左 = 結尾型(細 粗),粗線外緣不動
-    const sgn = endType ? -1 : 1, outer = endType ? tr : tl;
-    const U = x => (x - outer) * sgn;                  // 離粗線外緣多遠,往音符那側變大
-    const myDots = getDots().filter(d => !d.p.dataset.hb && d.cy >= T.y && d.cy <= T.y + T.h)
-      .filter(d => { const g = endType ? t.l - d.r : d.l - t.r; return g > -0.5 && g < 8; });
-    const inner0 = myDots.length ? Math.max(...myDots.map(d => Math.max(U(d.l), U(d.r)))) : Math.max(U(t.l), U(t.r));
-    let limit = Infinity;   // 最近的音符那側東西(這條線的高度範圍、目前最內側之外)
-    for (const b of getInk()) {
-      if (b.u < T.y || b.t > T.y + T.h) continue;
-      const near = Math.min(U(b.l), U(b.r));
-      if (near >= inner0 - 0.5) limit = Math.min(limit, near);
+      .map(o => ({ o, l: o.x - o.sw / 2, r: o.x + o.w + o.sw / 2 }));
+    const L = thin.filter(t => t.r <= tl + 0.2 && tl - t.r < 6), Rt = thin.filter(t => t.l >= tr - 0.2 && t.l - tr < 6);
+    if (L.length > 1 || Rt.length > 1 || (!L.length && !Rt.length)) continue;
+    const mode = L.length && Rt.length ? "both" : L.length ? "end" : "begin";
+    const anchor = mode === "both" ? (tl + tr) / 2 : mode === "end" ? tr : tl;
+    const sides = [];
+    for (const [t, dir] of [[L[0], -1], [Rt[0], 1]]) {
+      if (!t) continue;
+      const U = x => (x - anchor) * dir;                // 離基準多遠,往音符那側變大
+      const dots = getDots().filter(d => !d.p.dataset.hb && d.cy >= T.y && d.cy <= T.y + T.h)
+        .filter(d => { const g = dir < 0 ? t.l - d.r : d.l - t.r; return g > -0.5 && g < 8; });
+      const inner0 = dots.length ? Math.max(...dots.map(d => Math.max(U(d.l), U(d.r)))) : Math.max(U(t.l), U(t.r));
+      let limit = Infinity;   // 最近的音符那側東西(這條線的高度範圍、目前最內側之外)
+      for (const b of getInk()) {
+        if (b.u < T.y || b.t > T.y + T.h) continue;
+        const near = Math.min(U(b.l), U(b.r));
+        if (near >= inner0 - 0.5) limit = Math.min(limit, near);
+      }
+      sides.push({ t, dir, dots, room: limit - 2,   // 至少留 0.2 格
+        sep0: dir < 0 ? tl - t.r : t.l - tr, thinW: t.r - t.l,
+        dotW: dots.length ? Math.max(...dots.map(d => d.r - d.l)) : 0,
+        dotSep0: dots.length ? Math.min(...dots.map(d => dir < 0 ? t.l - d.r : d.l - t.r)) : Infinity });
     }
-    items.push({ T, t, endType, outer, tw0: tr - tl, sep0: endType ? tl - t.r : t.l - tr, thinW: t.r - t.l, myDots,
-      dotW: myDots.length ? Math.max(...myDots.map(d => d.r - d.l)) : 0,
-      dotSep0: myDots.length ? Math.min(...myDots.map(d => endType ? t.l - d.r : d.l - t.r)) : Infinity, room: limit - 2 });   // 至少留 0.2 格
+    items.push({ T, mode, anchor, tw0: tr - tl, sides });
   }
   let n = 0;
   const done = new Set();
   for (const it of items) {
     if (done.has(it)) continue;
-    const grp = items.filter(o => !done.has(o) && o.endType === it.endType && Math.abs(o.outer - it.outer) < 0.6);
+    const grp = items.filter(o => !done.has(o) && o.mode === it.mode && Math.abs(o.anchor - it.anchor) < 0.6);
     grp.forEach(o => done.add(o));
-    const room = Math.min(...grp.map(o => o.room)), thinW = Math.max(...grp.map(o => o.thinW));
-    const hasDots = grp.some(o => o.myDots.length), dotW = Math.max(...grp.map(o => o.dotW));
-    const tw0 = Math.min(...grp.map(o => o.tw0)), sep0 = Math.min(...grp.map(o => o.sep0)), dotSep0 = Math.min(...grp.map(o => o.dotSep0));
-    let tw = H.thick, sep = H.sep, dsep = hasDots ? H.dotSep : 0;
-    const need = () => tw + sep + thinW + (hasDots ? dsep + dotW : 0);
-    if (need() > room) sep = Math.max(Math.min(sep0, H.sep), sep - (need() - room));      // 空間不夠:先縮兩線間隔
-    if (need() > room) tw = Math.max(Math.min(tw0, H.thick), tw - (need() - room));      // 再縮粗線
-    if (need() > room && hasDots) dsep = Math.max(Math.min(dotSep0, H.dotSep), dsep - (need() - room));
+    const sides = grp.flatMap(o => o.sides);
+    const half = it.mode === "both" ? 0.5 : 1;            // 粗線往這一側伸出多少(兩邊都有細線時各一半)
+    const tw0 = Math.min(...grp.map(o => o.tw0)), sep0 = Math.min(...sides.map(o => o.sep0)), dotSep0 = Math.min(...sides.map(o => o.dotSep0));
+    let tw = H.thick, sep = H.sep, dsep = H.dotSep;
+    const short = () => Math.max(...sides.map(o => tw * half + sep + o.thinW + (o.dots.length ? dsep + o.dotW : 0) - o.room));
+    if (short() > 0) sep = Math.max(Math.min(sep0, H.sep), sep - short());                 // 空間不夠:先縮兩線間隔
+    if (short() > 0) tw = Math.max(Math.min(tw0, H.thick), tw - short() / half);           // 再縮粗線
+    if (short() > 0 && sides.some(o => o.dots.length)) dsep = Math.max(Math.min(dotSep0, H.dotSep), dsep - short());
     for (const o of grp) {
-      const { T, t, endType, outer } = o;
-      T.r.setAttribute("x", ((endType ? outer - tw : outer) + T.sw / 2).toFixed(3));
+      const { T, anchor } = o;
+      const l = it.mode === "both" ? anchor - tw / 2 : it.mode === "end" ? anchor - tw : anchor;
+      T.r.setAttribute("x", (l + T.sw / 2).toFixed(3));
       T.r.setAttribute("width", (tw - T.sw).toFixed(3)); T.r.dataset.hb = "1";
-      const shift = endType ? (outer - tw - sep) - t.r : (outer + tw + sep) - t.l;
-      if (!t.o.r.dataset.hb) { t.o.r.setAttribute("x", (t.o.x + shift).toFixed(3)); t.o.r.dataset.hb = "1"; }
-      const nl = t.l + shift, nr = t.r + shift;
-      for (const d of o.myDots) {
-        if (d.p.dataset.hb) continue;
-        const dx = endType ? (nl - dsep) - d.r : (nr + dsep) - d.l;
-        d.p.setAttribute("transform", `translate(${dx.toFixed(3)} 0)`); d.p.dataset.hb = "1";
+      for (const sd of o.sides) {
+        const { t, dir } = sd;
+        const edge = anchor + dir * (tw * half + sep);   // 細線靠粗線那側
+        const shift = dir < 0 ? edge - t.r : edge - t.l;
+        if (!t.o.r.dataset.hb) { t.o.r.setAttribute("x", (t.o.x + shift).toFixed(3)); t.o.r.dataset.hb = "1"; }
+        const nl = t.l + shift, nr = t.r + shift;
+        for (const d of sd.dots) {
+          if (d.p.dataset.hb) continue;
+          const dx = dir < 0 ? (nl - dsep) - d.r : (nr + dsep) - d.l;
+          d.p.setAttribute("transform", `translate(${dx.toFixed(3)} 0)`); d.p.dataset.hb = "1";
+        }
       }
+      n++;
+    }
+  }
+  // 雙細線(段落結束 ‖):OSMD 兩條只隔 0.14 格,跟上面 0.4 格不一致。右邊那條不動,左邊那條往音符那側移到隔 0.4 格(空間不夠就少移)
+  const thins = rects.filter(o => o.w < 2 && !o.r.dataset.hb).map(o => ({ o, l: o.x - o.sw / 2, r: o.x + o.w + o.sw / 2 }));
+  const pairs = [];
+  for (const b2 of thins) {
+    const a2 = thins.filter(o => o !== b2 && Math.abs(o.o.y - b2.o.y) < 0.5 && Math.abs(o.o.h - b2.o.h) < 0.5 && b2.l - o.r > 0.2 && b2.l - o.r < 3);
+    if (a2.length !== 1) continue;
+    if (rects.some(o => o.w > 2 && Math.abs(o.y - b2.o.y) < 0.5 && o.x < b2.r + 6 && o.x + o.w > a2[0].l - 6)) continue;
+    const A = a2[0];
+    let limit = Infinity;
+    for (const k of getInk()) {
+      if (k.u < b2.o.y || k.t > b2.o.y + b2.o.h) continue;
+      if (k.r <= A.l + 0.5) limit = Math.min(limit, A.l - k.r);
+    }
+    pairs.push({ A, B: b2, gap0: b2.l - A.r, room: limit - 2 });
+  }
+  const pdone = new Set();
+  for (const pr of pairs) {
+    if (pdone.has(pr)) continue;
+    const grp = pairs.filter(o => !pdone.has(o) && Math.abs(o.B.l - pr.B.l) < 0.6);
+    grp.forEach(o => pdone.add(o));
+    const room = Math.max(0, Math.min(...grp.map(o => o.room)));
+    for (const o of grp) {
+      const sh = Math.max((o.B.l - H.sep) - o.A.r, -room);   // 往左(音符那側)移,最多移到離音符 0.2 格
+      if (!(sh < -0.05)) continue;
+      o.A.o.r.setAttribute("x", (o.A.o.x + sh).toFixed(3)); o.A.o.r.dataset.hb = "1"; o.B.o.r.dataset.hb = "1";
       n++;
     }
   }
@@ -19214,7 +19254,7 @@ async function renderPageOsmd(contentW, sp){
   const R = o.EngravingRules, M = osmd.EngravingRules;
   R.SlurPlacementUseSkyBottomLine = true;
   useMusicalChordAccidentals(R);
-  R.PageTopMargin = 1; R.PageBottomMargin = 1; R.PageLeftMargin = 1; R.PageRightMargin = 1;
+  R.PageTopMargin = 1; R.PageBottomMargin = 1; R.PageLeftMargin = 1.6; R.PageRightMargin = 1;   // 左邊 1.6 格:鋼琴大括號(Bravura 約 1.1~1.4 格寬)畫在系統線左邊,1 格時左邊被頁面裁掉約 0.4 格
   R.RenderMeasureNumbersOnlyAtSystemStart = true;
   R.AutoGenerateMultipleRestMeasuresFromRestMeasures = M.AutoGenerateMultipleRestMeasuresFromRestMeasures;
   await o.load(lastRenderedXml);
