@@ -952,6 +952,12 @@ html[lang="en"] .exp-field > span{width:6.4em}
 .share-diag.has-detail{cursor:pointer}
 .share-diag.has-detail::after{content:" ›";opacity:.7}
 .share-diag.has-detail.open::after{content:" ⌄"}
+#expChapRow[hidden]{display:none}
+#expChapRow{align-items:flex-start}
+#expChapRow > span{padding-top:9px}
+.exp-chap{display:flex;flex-direction:column;gap:6px;min-width:0;flex:1}
+.exp-chap .btn{align-self:flex-start}
+#expChapText{margin:0;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted,#888);white-space:pre-wrap;max-height:7.5em;overflow:auto}
 #shareDetail[hidden]{display:none}
 .share-detail{margin-top:4px;text-align:left;font-variant-numeric:tabular-nums}
 .exp-bg{display:flex;align-items:center;gap:8px;flex:1;min-width:0}
@@ -1272,6 +1278,13 @@ body.score-loaded.header-export-hidden #exportHdrBtn{display:none}
             <span data-i18n="watermarkLabel">浮水印</span>
             <input type="text" id="exportWatermarkInput" class="range-time-input" data-i18n-attr="placeholder:watermarkPlaceholder" placeholder="頻道名稱(右下角)">
           </div>
+          <div class="exp-field exp-chap-row" id="expChapRow" hidden>
+            <span data-i18n="chapLabel">章節</span>
+            <div class="exp-chap">
+              <button class="btn" id="expChapCopy" data-i18n-attr="title:chapCopyTitle"><span data-i18n="chapCopy">複製 YouTube 章節</span></button>
+              <pre id="expChapText"></pre>
+            </div>
+          </div>
           <details class="exp-adv" id="expAdvanced">
             <summary><span data-i18n="expAdvanced">進階</span><span class="chev">›</span></summary>
             <div class="exp-row">
@@ -1538,6 +1551,8 @@ const I18N = {
     subtitleLabel: "副標題",
     subtitlePlaceholder: "演出者/作曲者(標題正下方,選填)",
     watermarkLabel: "浮水印",
+    chapLabel: "章節", chapCopy: "複製 YouTube 章節", chapCopyTitle: "依樂譜段落產生時間戳,貼到 YouTube 影片說明,進度條就會分段", chapCopied: "已複製章節,貼到 YouTube 影片說明即可",
+    chapIntro: "前奏", chapVerse: "主歌", chapPrechorus: "導歌", chapChorus: "副歌", chapBridge: "橋段", chapInterlude: "間奏", chapSolo: "獨奏", chapOutro: "尾奏",
     watermarkPlaceholder: "頻道名稱(右下角)",
 
     exportRenderingPct: "合成中 {pct}%",
@@ -1812,6 +1827,8 @@ const I18N = {
     subtitleLabel: "Subtitle",
     subtitlePlaceholder: "Artist / composer (below title, optional)",
     watermarkLabel: "Watermark",
+    chapLabel: "Chapters", chapCopy: "Copy YouTube chapters", chapCopyTitle: "Timestamps from the score's sections — paste into the YouTube description to split the progress bar", chapCopied: "Chapters copied — paste them into the YouTube description",
+    chapIntro: "Intro", chapVerse: "Verse", chapPrechorus: "Pre-Chorus", chapChorus: "Chorus", chapBridge: "Bridge", chapInterlude: "Interlude", chapSolo: "Solo", chapOutro: "Outro",
     watermarkPlaceholder: "Channel name (bottom right)",
 
     exportRenderingPct: "Rendering {pct}%",
@@ -16684,7 +16701,56 @@ function playlineX(){ const st = $("stage"); return st.clientWidth * (stageIsPor
 function secToWhole(sec){
   return useCalib() ? calibSecToWhole(sec) : (activeWarpMap() ? rubatoSecToWhole(sec) : secToWholeTempo(sec));
 }
-function xAtSec(sec){ return xAtWhole(secToWhole(sec)); } // sec → whole → x
+function xAtSecRaw(sec){ return xAtWhole(secToWhole(sec)); } // sec → whole → x(逐音直線內插)
+/* 捲動速度平滑(SCROLL_SMOOTH,2026-12 使用者同意的「看起來更專業」第 2 項):xAtSecRaw 在每兩個音之間直線內插,
+   OSMD 排版的音符間距跟時間不成比例(十六分音符跟四分音符間距差不多),捲動速度在每個音都變一下,看起來一頓一頓。
+   現在整首先照 dt 取樣 raw 位置,每段(反覆記號跳回/跳過之間)用高斯 sigma 秒平滑(零相位:等速的地方完全不變),
+   再限制離 raw 不超過 maxDev 樂譜單位(正在彈的音離播放軸最多這麼遠)。播放、跳轉、暫停、匯出影片都用同一條;
+   小節色塊、鍵盤照原本的時間。速度/彈性速度/校準/版面改了自動重算。window.SCROLL_SMOOTH_OVERRIDE({on:false} 關掉) */
+const SCROLL_SMOOTH = Object.assign({ on: true, sigma: 0.25, maxDev: 6, dt: 1 / 60, jump: 40 }, window.SCROLL_SMOOTH_OVERRIDE || {});
+let scrollSmoothCache = null;
+function scrollSmoothTable(){
+  const tot = totalSec();
+  const key = [events, events.length, endX, tot, bpm(), activeWarpMap(), useCalib(), calibrationMap.length, events[0] && events[0].x, events[events.length - 1].x].map(String).join("|");
+  if (scrollSmoothCache && scrollSmoothCache.key === key && scrollSmoothCache.ev === events && scrollSmoothCache.warp === activeWarpMap()) return scrollSmoothCache;
+  const X = SCROLL_SMOOTH, dt = X.dt, n = Math.max(2, Math.ceil(tot / dt) + 1);
+  const raw = new Float64Array(n), out = new Float64Array(n);
+  for (let i = 0; i < n; i++) raw[i] = xAtSecRaw(Math.min(tot, i * dt));
+  // 反覆記號的跳轉(往回,或一格內往前很多)= 段落分界,平滑不跨過去
+  const cut = [0];
+  for (let i = 1; i < n; i++) { const d = raw[i] - raw[i - 1]; if (d < -1 || d > X.jump) cut.push(i); }
+  cut.push(n);
+  const sg = Math.max(1, X.sigma / dt), R = Math.ceil(sg * 3), w = new Float64Array(R + 1);
+  for (let k = 0; k <= R; k++) w[k] = Math.exp(-0.5 * (k / sg) * (k / sg));
+  for (let c = 0; c + 1 < cut.length; c++) {
+    const a = cut[c], b = cut[c + 1];
+    for (let i = a; i < b; i++) {
+      // 邊界照直線延伸(反射成奇函數),段落開頭/結尾不會往內縮
+      let sum = 0, ws = 0;
+      for (let k = -R; k <= R; k++) {
+        let j = i + k, v;
+        if (j < a) v = 2 * raw[a] - raw[Math.min(b - 1, 2 * a - j)];
+        else if (j >= b) v = 2 * raw[b - 1] - raw[Math.max(a, 2 * (b - 1) - j)];
+        else v = raw[j];
+        const ww = w[Math.abs(k)]; sum += v * ww; ws += ww;
+      }
+      const sm = sum / ws;
+      out[i] = Math.max(raw[i] - X.maxDev, Math.min(raw[i] + X.maxDev, sm));
+    }
+  }
+  scrollSmoothCache = { key, ev: events, warp: activeWarpMap(), dt, n, tot, raw, out };
+  return scrollSmoothCache;
+}
+function xAtSec(sec){
+  if (!SCROLL_SMOOTH.on || !events.length || !(sec > 0)) return xAtSecRaw(sec);
+  let T; try { T = scrollSmoothTable(); } catch (e) { return xAtSecRaw(sec); }
+  if (sec >= T.tot) return xAtSecRaw(sec);
+  const f = sec / T.dt, i = Math.floor(f), u = f - i;
+  if (i + 1 >= T.n) return T.out[T.n - 1];
+  // 跳轉那一格不內插(不然反覆記號跳回時會畫出中間位置)
+  if (T.out[i + 1] - T.out[i] < -1 || T.out[i + 1] - T.out[i] > SCROLL_SMOOTH.jump) return xAtSecRaw(sec);
+  return T.out[i] + (T.out[i + 1] - T.out[i]) * u;
+}
 /* 全音符座標 → 樂譜上的 x。小節高亮需要直接用小節邊界(本來就是全音符座標)算出
    左右邊界,不必先繞去換算成秒再換回來,所以把原本內嵌在 xAtSec 裡的這段抽出來共用 */
 function xAtWhole(w){
@@ -17072,6 +17138,10 @@ const EXPORT_CURSOR_MIN_PAD = 0.6;   // 譜線間距
 const EXPORT_KIT_MAX_W = 0.72;
 // 直式/方形的鋼琴譜原本的固定高度(現在由 exportAutoScoreH 依音符大小決定,這兩個值只當初始值)
 const EXPORT_PORTRAIT_SCORE_H = 560, EXPORT_SQUARE_SCORE_H = 500;
+/* 影片位元率(2026-12,照 YouTube 建議上傳設定:1080p 60fps 12 Mbps、30fps 8 Mbps;以前固定 5 Mbps,
+   樂譜細線一直在捲動,位元率不夠邊緣會糊/方塊,上傳後再被 YouTube 壓一次更明顯)。依實際用的 fps 決定 */
+const EXPORT_BITRATE = { hi: 12000000, lo: 8000000 };
+function exportBitrate(fps){ return (fps || 30) >= 50 ? EXPORT_BITRATE.hi : EXPORT_BITRATE.lo; }
 const EXPORT_FORMATS = {
   landscape: () => ({ W: 1920, H: 1080, scoreH: 440, autoKind: "landscape" }),
   portrait: () => ({ W: 1080, H: 1920, scoreH: Math.round(1920 * 0.5), page: true }),   // 翻頁式(scoreH 只用來決定樂器面板高度)
@@ -17082,7 +17152,7 @@ function buildExportCfg(){
   const range = exportRangeSel();
   if (range === "bad") return null;
   const cfg = Object.assign((EXPORT_FORMATS[exportPrefs.format] || EXPORT_FORMATS.landscape)(),
-    { align: exportPrefs.align, bitrate: 5000000, fps: exportFps, includeKeyboard: !!exportPrefs.panel && exportPanelAllowed(), startSec: range.startSec, endSec: range.endSec },
+    { align: exportPrefs.align, bitrate: exportBitrate(exportFps), fps: exportFps, includeKeyboard: !!exportPrefs.panel && exportPanelAllowed(), startSec: range.startSec, endSec: range.endSec },
     watermarkCfg());
   if (cfg.page) {}
   else if (cfg.autoKind) cfg.scoreH = exportAutoScoreH(cfg, cfg.autoKind);
@@ -17091,7 +17161,67 @@ function buildExportCfg(){
 }
 // 預覽:改了選項就重畫(打字時稍微等一下);樂譜點陣化很花時間,同一份樂譜、同一個高度只做一次
 let previewRaster = null, previewTimer = 0, previewToken = 0;
+/* YouTube 章節(2026-12,使用者同意的「看起來更專業」第 3 項):匯出頁照樂譜的段落(譜上段落記號,或流行譜自動判斷的 inferScoreSections)
+   產生「0:00 前奏 / 0:15 主歌 1 …」,一鍵複製貼到影片說明,YouTube 進度條就會分段。時間 = 影片時間(開頭留白 FAST_EXPORT.lead,
+   只匯出片段時從片段開始算)。照 YouTube 規則:第一個是 0:00、每段至少 CHAPTERS.minSec 秒(太短的併進前一段)、至少 minCount 段,
+   不夠就不顯示。同一種段落出現兩次以上時編號(主歌 1、主歌 2);沒有名字的段落/Fine 併進前一段,開頭沒有名字的算前奏 */
+const CHAPTERS = { minSec: 10, minCount: 3 };
+const CHAP_KEYS = { intro: "chapIntro", verse: "chapVerse", prechorus: "chapPrechorus", chorus: "chapChorus", bridge: "chapBridge", interlude: "chapInterlude", solo: "chapSolo", outro: "chapOutro" };
+function exportChapters(range){
+  if (!events.length || !scoreSections || !scoreSections.length) return null;
+  let segs; try { segs = perfSections(); } catch (e) { return null; }
+  const st = range && range.startSec != null ? range.startSec : 0, en = range && range.endSec != null ? range.endSec : totalSec();
+  const lead = FAST_EXPORT.lead, calib = useCalib();
+  let list = [];
+  segs.forEach((g, i) => {
+    let kind = g.kind && CHAP_KEYS[g.kind] ? g.kind : (i === 0 ? "intro" : null);
+    const t = posToSec(g.t, calib);
+    if (!kind || (list.length && list[list.length - 1].kind === kind)) return;   // 沒名字/同一種接著 → 併進前一段
+    list.push({ kind, t });
+  });
+  if (!list.length) return null;
+  // 片段:只留片段裡開始的,片段開頭那段從 0:00
+  const inR = list.filter(c => c.t > st + 0.5 && c.t < en - 0.5);
+  const head = list.filter(c => c.t <= st + 0.5).pop() || list[0];
+  list = [{ kind: head.kind, t: st }, ...inR];
+  // 太短的併進前一段(第一段太短就併進下一段、改名成下一段)
+  for (let pass = 0; pass < 3; pass++) {
+    const out = [];
+    list.forEach((c, i) => {
+      const next = i + 1 < list.length ? list[i + 1].t : en;
+      if (next - c.t >= CHAPTERS.minSec || !out.length) out.push(Object.assign({}, c));
+      if (out.length > 1 && out[out.length - 1].kind === out[out.length - 2].kind) out.pop();
+    });
+    if (out.length > 1 && out[1].t - out[0].t < CHAPTERS.minSec) { out[1].t = out[0].t; out.shift(); }
+    list = out;
+  }
+  if (list.length < CHAPTERS.minCount) return null;
+  const cnt = {}, seen = {};
+  list.forEach(c => cnt[c.kind] = (cnt[c.kind] || 0) + 1);
+  const fmt = sec => { sec = Math.max(0, Math.floor(sec)); const m = Math.floor(sec / 60), s2 = sec % 60, h = Math.floor(m / 60);
+    return h ? h + ":" + String(m % 60).padStart(2, "0") + ":" + String(s2).padStart(2, "0") : m + ":" + String(s2).padStart(2, "0"); };
+  return list.map((c, i) => {
+    seen[c.kind] = (seen[c.kind] || 0) + 1;
+    const name = T(CHAP_KEYS[c.kind]) + (cnt[c.kind] > 1 ? " " + seen[c.kind] : "");
+    return fmt(i === 0 ? 0 : lead + c.t - st) + " " + name;
+  }).join("\n");
+}
+function updateExportChapters(){
+  const row = $("expChapRow"); if (!row) return;
+  const r = exportRangeSel();
+  const txt = r === "bad" ? null : exportChapters(r);
+  row.hidden = !txt;
+  $("expChapText").textContent = txt || "";
+}
+async function copyExportChapters(){
+  const txt = $("expChapText").textContent; if (!txt) return;
+  let ok = false;
+  try { await navigator.clipboard.writeText(txt); ok = true; } catch (e) {}
+  if (!ok) { try { const ta = document.createElement("textarea"); ta.value = txt; document.body.appendChild(ta); ta.select(); ok = document.execCommand("copy"); ta.remove(); } catch (e) {} }
+  if (ok) { setStatus(T("chapCopied")); const b = $("expChapCopy").querySelector("span"); const old = b.textContent; b.textContent = "✓ " + old; setTimeout(() => { b.textContent = T("chapCopy"); }, 1500); }
+}
 function refreshExportPreview(now){
+  try { updateExportChapters(); } catch (e) {}
   clearTimeout(previewTimer);
   previewTimer = setTimeout(drawExportPreview, now ? 0 : 180);
 }
@@ -17330,6 +17460,7 @@ async function renderCoverImage(cfg, style){
 }
 // 按「存封面圖」:兩種樣式都先畫出來並排給使用者選,點哪張就存哪張(記住這次的選擇,下次框起來)
 let coverPick = null;
+$("expChapCopy").addEventListener("click", copyExportChapters);
 $("coverBtn").addEventListener("click", async () => {
   const cfg = buildExportCfg();
   if (!cfg) { setStatus(T("statusExportRangeInvalid")); return; }
@@ -19247,7 +19378,7 @@ async function verifyEncodedAudio(chunks, codec, sr, asc, srcL){
 /* 試編結果記在這台裝置上(2026-10,使用者要求加快匯出):同樣的尺寸/格式下次直接用,省掉 2~3 秒的試編。
    夠快的記 30 天、太慢的記 3 天(瀏覽器/系統更新後可能變快);快速匯出出錯就刪掉,下次重新試編。
    匯出程式改了(畫法、取影格方式)要把 v 加一 */
-const FAST_PROBE_KEY = "scrollscore_fastprobe_v3";   // v2:iPhone 太慢也不退回即時錄影;v3:鍵盤/文字改用預先畫好的圖(取影格方法要重選)
+const FAST_PROBE_KEY = "scrollscore_fastprobe_v4";   // v4:位元率 5 → 8/12 Mbps(編碼速度要重測)
 function fastProbeCacheGet(key){
   try {
     const e = (JSON.parse(localStorage.getItem(FAST_PROBE_KEY) || "{}") || {})[key];
@@ -19370,7 +19501,7 @@ async function fastExportVideo(cfg){
   //    之後每一格分開計時:畫畫面 / 從畫布取出影格 / 整格總時間,速度不夠時寫在原因裡,方便判斷卡在哪一步。
   //    取影格有兩種方法(直接從 canvas、先轉 ImageBitmap),Safari 上哪個快不一定,兩個都試、用快的。
   //    60fps 不夠快、30fps 夠快時改用 30fps
-  const encCfg = rate => ({ codec: fmtSel.vCodec, width: cfg.W, height: cfg.H, bitrate: cfg.bitrate, framerate: rate, latencyMode: "realtime", ...(fmtSel.avcFormat ? { avc: { format: fmtSel.avcFormat } } : {}) });
+  const encCfg = rate => ({ codec: fmtSel.vCodec, width: cfg.W, height: cfg.H, bitrate: exportBitrate(rate), framerate: rate, latencyMode: "realtime", ...(fmtSel.avcFormat ? { avc: { format: fmtSel.avcFormat } } : {}) });
   /* 從畫布取影格送進編碼器。bitmap:createImageBitmap 在呼叫的當下就把畫面定格,讀回的結果晚點才拿,
      所以最多 4 張同時在讀、不用等上一張讀回來就能畫下一格(2026-10:iPhone 讀回一格要 28ms、畫只要 0ms,
      一張一張等的話只有 0.54 倍速)。canvas:直接 new VideoFrame(canvas),本身就是同步的 */
