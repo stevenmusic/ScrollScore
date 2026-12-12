@@ -17162,12 +17162,11 @@ function buildExportCfg(){
 // 預覽:改了選項就重畫(打字時稍微等一下);樂譜點陣化很花時間,同一份樂譜、同一個高度只做一次
 let previewRaster = null, previewTimer = 0, previewToken = 0;
 /* YouTube 章節(2026-12,使用者同意的「看起來更專業」第 3 項):匯出頁照樂譜的段落(譜上段落記號,或流行譜自動判斷的 inferScoreSections)
-   產生「0:00 前奏 / 0:09 主歌 1 …」,一鍵複製貼到影片說明,YouTube 進度條就會分段。時間 = 影片時間(開頭留白 FAST_EXPORT.lead,
-   只匯出片段時從片段開始算;最後一章算到影片結尾,含 EXPORT_TAIL 留白)。YouTube 規則:第一個是 0:00、每章至少 CHAPTERS.minSec 秒、
-   至少 minCount 章(不合規則整個章節功能不會出現)。段落不到 10 秒時(前奏、間奏常只有 2 小節):下一章的起點往後挪補到 10 秒
-   (最多 maxNudge 秒,而且下一章挪了之後還夠長),段落名稱照留(使用者 2026-12:「Intro、Interlude、Outro 都不見了」——第一版直接併掉);
-   挪不了才跟下一章合成一章「間奏・導歌 2」。同一種段落出現兩次以上時編號;沒有名字的段落/Fine 併進前一段,開頭沒名字算前奏 */
-const CHAPTERS = { minSec: 10, minCount: 3, maxNudge: 3 };
+   產生「0:00 前奏 / 0:09 主歌 …」,一鍵複製貼到影片說明。時間 = 每個段落在影片裡實際開始的時間(開頭留白 FAST_EXPORT.lead,只匯出片段時
+   從片段開始算),捨去到秒、不挪動(使用者 2026-12:「把 timecode 打好就好,不要管秒數,起點位移就不準確了」——第二版為了 YouTube
+   每章 ≥ 10 秒的規則把起點往後挪,已拿掉)。段落都列出來;同一種段落出現兩次以上時編號;沒有名字的段落/Fine 併進前一段,開頭沒名字算前奏;
+   只匯出片段時開頭那段從 0:00。少於 minCount 段不顯示 */
+const CHAPTERS = { minCount: 2 };
 const CHAP_KEYS = { intro: "chapIntro", verse: "chapVerse", prechorus: "chapPrechorus", chorus: "chapChorus", bridge: "chapBridge", interlude: "chapInterlude", solo: "chapSolo", outro: "chapOutro" };
 function exportChapters(range){
   if (!events.length || !scoreSections || !scoreSections.length) return null;
@@ -17188,26 +17187,10 @@ function exportChapters(range){
   // 片段:只留片段裡開始的,片段開頭那段從 0:00;換成影片時間
   const head = list.filter(c => c.t <= st + 0.5).pop() || list[0];
   list = [{ name: head.name, v: 0, cut: head.t < st - 0.5 }, ...list.filter(c => c.t > st + 0.5 && c.t < en - 0.5).map(c => ({ name: c.name, v: lead + c.t - st }))];
-  const vEnd = lead + (en - st) + EXPORT_TAIL.sec;
-  // 太短的章:下一章往後挪補足;挪不了就合併
-  for (let i = 0; i < list.length; i++) {
-    const c = list[i], nx = list[i + 1], nEnd = i + 2 < list.length ? list[i + 2].v : vEnd;
-    if (!nx) {
-      if (vEnd - c.v < X.minSec && i > 0) { list[i - 1].name += "・" + c.name; list.splice(i, 1); }
-      break;
-    }
-    const gap = nx.v - c.v;
-    if (gap >= X.minSec) continue;
-    const want = c.v + X.minSec;
-    if (want - nx.v <= X.maxNudge && nEnd - want >= X.minSec) nx.v = want;
-    else { c.name = c.cut ? nx.name : c.name + "・" + nx.name; c.cut = false; list.splice(i + 1, 1); i--; }   // 片段開頭被切掉的殘段只剩幾秒:用下一章的名字
-  }
   if (list.length < X.minCount) return null;
   const fmt = sec => { sec = Math.max(0, Math.floor(sec)); const m = Math.floor(sec / 60), s2 = sec % 60, h = Math.floor(m / 60);
     return h ? h + ":" + String(m % 60).padStart(2, "0") + ":" + String(s2).padStart(2, "0") : m + ":" + String(s2).padStart(2, "0"); };
-  // 時間無條件捨去後也要 ≥ 10 秒:起點往後取整到秒(挪的量不到 1 秒)
-  let prev = -1;
-  return list.map((c, i) => { let s = i === 0 ? 0 : Math.ceil(c.v - 1e-6); if (prev >= 0 && s - prev < X.minSec) s = prev + X.minSec; prev = s; return fmt(s) + " " + c.name; }).join("\n");
+  return list.map((c, i) => fmt(i === 0 ? 0 : c.v) + " " + c.name).join("\n");
 }
 function updateExportChapters(){
   const row = $("expChapRow"); if (!row) return;
