@@ -4485,7 +4485,7 @@ function bravuraNoteheads(root){
   if (!svg) return 0;
   const G = bravuraPrep();
   let n = 0;
-  for (const path of svg.querySelectorAll(".vf-notehead path")) {
+  for (const path of svg.querySelectorAll(".vf-notehead path, .vf-stavetempo > path")) {
     const d = path.getAttribute("d");
     if (!d || path.dataset.bravura) continue;
     // SVG 路徑的端點(M/L/C 的最後一組座標);開頭常有一個單獨的 M(輪廓原點),跳過
@@ -4544,6 +4544,19 @@ function reshapeTies(root){
     const yo = (y) => f(y + dir * H * k), yi = (y) => f(y + dir * hIn * k);
     p.setAttribute("d", `M${f(x0)} ${f(y0)}C${f(ax)} ${yi(y0)} ${f(bx)} ${yi(y1)} ${f(x1)} ${f(y1)}C${f(bx)} ${yo(y1)} ${f(ax)} ${yo(y0)} ${f(x0)} ${f(y0)}Z`);
     p.dataset.tieShape = "1"; n++;
+  }
+  return n;
+}
+// 速度記號「♩ = 56」(2026-12 專業排版檢查):VexFlow 的 StaveTempo 把「 = 56」緊貼在音符符桿後面(看起來是「♩= 56」),
+// 一般樂譜等號兩邊各空一格。畫完把數字那段往右挪 TEMPO_GAP 格。
+const TEMPO_GAP = 0.35;
+function spaceTempoMarks(root){
+  const r = root || document.getElementById("score"); if (!r) return 0;
+  let n = 0;
+  for (const t of r.querySelectorAll(".vf-bpm text")) {
+    if (t.dataset.tempoGap) continue;
+    const x = parseFloat(t.getAttribute("x")); if (!isFinite(x)) continue;
+    t.setAttribute("x", +(x + TEMPO_GAP * 10).toFixed(3)); t.dataset.tempoGap = "1"; n++;
   }
   return n;
 }
@@ -4924,6 +4937,7 @@ async function renderScore(xmlText){
   if (finalXml.includes('id="gp-hide-clef-octave"')) hideClefOctaveMarks();
   bravuraNoteheads();   // 符頭換成 Bravura 的輪廓(比較橢圓)
   reshapeTies();        // 延音線照長度決定高度
+  spaceTempoMarks();    // 「♩ = 56」等號前空一格
   roundRehearsalBoxes();
   tagChordSymbols(osmd);
   centerBetweenStaffLabels(osmd, $("score"));
@@ -18257,6 +18271,7 @@ async function renderPageOsmd(contentW, sp){
   if (lastRenderedXml.includes('id="gp-hide-clef-octave"')) hideClefOctaveMarks(host);
   bravuraNoteheads(host);
   reshapeTies(host);
+  spaceTempoMarks(host);
   roundRehearsalBoxes(host);
   tagChordSymbols(o);
   centerBetweenStaffLabels(o, host);
