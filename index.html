@@ -4520,6 +4520,33 @@ function bravuraNoteheads(root){
   }
   return n;
 }
+// 延音線照長度決定高度(使用者 2026-12:「確認音符形狀跟排版符合專業樂譜」):VexFlow 的 StaveTie
+// 不管多長外緣都拱 0.6 格(二次曲線),相鄰兩個短音之間只有 1.4 格寬的延音線變成尖尖的小帽子。
+// 改成三次曲線(控制點在兩端往內 25%,中段平、兩端圓)+ 高度照長度:外緣 0.25 + 0.075×長度 格,
+// 0.33~0.6 格(4.7 格以上跟以前一樣高),中間粗 0.2 格(跟以前一樣)。只改畫好的路徑。
+const TIE_SHAPE = { on: true, base: 0.25, per: 0.075, min: 0.33, max: 0.6, thick: 0.2, inset: 0.25 };
+function reshapeTies(root){
+  if (!TIE_SHAPE.on) return 0;
+  const r = root || document.getElementById("score"); if (!r) return 0;
+  const okShape = /^\s*M[^A-Za-z]+Q[^A-Za-z]+Q[^A-Za-z]+Z\s*$/;
+  let n = 0;
+  for (const p of r.querySelectorAll(".vf-stavetie path")) {
+    if (p.dataset.tieShape) continue;
+    const d = p.getAttribute("d") || ""; if (!okShape.test(d)) continue;
+    const v = (d.match(/-?\d*\.?\d+(?:e-?\d+)?/gi) || []).map(Number); if (v.length !== 10 || v.some(x => !isFinite(x))) continue;
+    const [x0, y0, , c1y, x1, y1, , c2y] = v;
+    const L = Math.abs(x1 - x0); if (!(L > 0)) continue;
+    const mid = (y0 + y1) / 2, dir = Math.sign(c1y - mid) || Math.sign(c2y - mid) || -1;
+    const sp = 10, H = Math.min(TIE_SHAPE.max, Math.max(TIE_SHAPE.min, TIE_SHAPE.base + TIE_SHAPE.per * L / sp)) * sp;
+    const hIn = H - TIE_SHAPE.thick * sp, k = 1 / 0.75;        // 三次曲線中點 = 0.75 × 控制點高度
+    const ax = x0 + (x1 - x0) * TIE_SHAPE.inset, bx = x1 - (x1 - x0) * TIE_SHAPE.inset;
+    const f = (t) => +t.toFixed(3);
+    const yo = (y) => f(y + dir * H * k), yi = (y) => f(y + dir * hIn * k);
+    p.setAttribute("d", `M${f(x0)} ${f(y0)}C${f(ax)} ${yi(y0)} ${f(bx)} ${yi(y1)} ${f(x1)} ${f(y1)}C${f(bx)} ${yo(y1)} ${f(ax)} ${yo(y0)} ${f(x0)} ${f(y0)}Z`);
+    p.dataset.tieShape = "1"; n++;
+  }
+  return n;
+}
 function extendLedgerLineStems(root){
   const svg = (root || $("score")).querySelector("svg");
   if (!svg) return;
@@ -4896,6 +4923,7 @@ async function renderScore(xmlText){
   for (let k = 0; k < LYRIC_FIT.iters && widenMeasuresForLyrics(osmd); k++) { crossArp.single.clear(); crossArp.strokes.clear(); osmd.render(); }
   if (finalXml.includes('id="gp-hide-clef-octave"')) hideClefOctaveMarks();
   bravuraNoteheads();   // 符頭換成 Bravura 的輪廓(比較橢圓)
+  reshapeTies();        // 延音線照長度決定高度
   roundRehearsalBoxes();
   tagChordSymbols(osmd);
   centerBetweenStaffLabels(osmd, $("score"));
@@ -18228,6 +18256,7 @@ async function renderPageOsmd(contentW, sp){
   for (let k = 0; k < LYRIC_FIT.iters && widenMeasuresForLyrics(o); k++) { crossArp.single.clear(); crossArp.strokes.clear(); o.render(); }
   if (lastRenderedXml.includes('id="gp-hide-clef-octave"')) hideClefOctaveMarks(host);
   bravuraNoteheads(host);
+  reshapeTies(host);
   roundRehearsalBoxes(host);
   tagChordSymbols(o);
   centerBetweenStaffLabels(o, host);
