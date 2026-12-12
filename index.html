@@ -17167,6 +17167,8 @@ let previewRaster = null, previewTimer = 0, previewToken = 0;
    每章 ≥ 10 秒的規則把起點往後挪,已拿掉)。段落都列出來;同一種段落出現兩次以上時編號;沒有名字的段落/Fine 併進前一段,開頭沒名字算前奏;
    只匯出片段時開頭那段從 0:00。少於 minCount 段不顯示 */
 const CHAPTERS = { minCount: 2 };
+/* 段落名稱一律英文(使用者 2026-12:「段落名稱應該顯示英文」),不跟介面語言 */
+const CHAP_EN = { intro: "Intro", verse: "Verse", prechorus: "Pre-Chorus", chorus: "Chorus", bridge: "Bridge", interlude: "Interlude", solo: "Solo", outro: "Outro" };
 const CHAP_KEYS = { intro: "chapIntro", verse: "chapVerse", prechorus: "chapPrechorus", chorus: "chapChorus", bridge: "chapBridge", interlude: "chapInterlude", solo: "chapSolo", outro: "chapOutro" };
 function exportChapters(range){
   if (!events.length || !scoreSections || !scoreSections.length) return null;
@@ -17183,7 +17185,7 @@ function exportChapters(range){
   // 編號照整首(片段也照整首的第幾次)
   const cnt = {}, seen = {};
   list.forEach(c => cnt[c.kind] = (cnt[c.kind] || 0) + 1);
-  list.forEach(c => { seen[c.kind] = (seen[c.kind] || 0) + 1; c.name = T(CHAP_KEYS[c.kind]) + (cnt[c.kind] > 1 ? " " + seen[c.kind] : ""); });
+  list.forEach(c => { seen[c.kind] = (seen[c.kind] || 0) + 1; c.name = CHAP_EN[c.kind] + (cnt[c.kind] > 1 ? " " + seen[c.kind] : ""); });
   // 片段:只留片段裡開始的,片段開頭那段從 0:00;換成影片時間
   const head = list.filter(c => c.t <= st + 0.5).pop() || list[0];
   list = [{ name: head.name, v: 0, cut: head.t < st - 0.5 }, ...list.filter(c => c.t > st + 0.5 && c.t < en - 0.5).map(c => ({ name: c.name, v: lead + c.t - st }))];
