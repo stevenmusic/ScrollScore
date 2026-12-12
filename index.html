@@ -3509,6 +3509,58 @@ function osmdCrashGuardMusicXML(xmlText){
     return changed ? new XMLSerializer().serializeToString(doc) : xmlText;
   } catch (e) { console.warn("osmdCrashGuardMusicXML", e); return xmlText; }
 }
+// 延音線接不到下一個音(畫譜用的 XML;TIE_FIX):延音線一定接到同一聲部、剛好在這個音結束時開始的同一個音高。
+// 樂譜檔常有錯的(A♭ 接到 A、接到另一個聲部的同音),OSMD 會往後找同一聲部下一個同音高的音、畫成一條穿過好幾小節的長線。
+// 找不到合法的終點就不畫這條延音線(播放照原檔)。
+const TIE_FIX = { on: true };
+function tieTargetsMusicXML(xmlText){
+  if (!TIE_FIX.on || !/<tied?\b[^>]*type="start"/.test(xmlText)) return xmlText;
+  try {
+    const doc = new DOMParser().parseFromString(xmlText, "text/xml");
+    if (doc.getElementsByTagName("parsererror")[0]) return xmlText;
+    const STEP = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+    const kid = (el, n) => Array.from(el.children).find(c => c.nodeName === n);
+    const txt = (el, n) => { const c = kid(el, n); return c ? c.textContent.trim() : ""; };
+    let changed = false;
+    for (const part of Array.from(doc.getElementsByTagName("part"))) {
+      let div = 1, t = 0;
+      const starts = [], have = new Set();
+      const key = (s, v, p, tt) => s + "|" + v + "|" + p + "|" + Math.round(tt * 1e4);
+      for (const m of Array.from(part.children).filter(c => c.nodeName === "measure")) {
+        let pos = t, far = t, last = t, lastDur = 0, lastV = "1";
+        for (const e of Array.from(m.children)) {
+          if (e.nodeName === "attributes") { const d = parseFloat(txt(e, "divisions")); if (d > 0) div = d; }
+          else if (e.nodeName === "backup") pos -= (parseFloat(txt(e, "duration")) || 0) / div;
+          else if (e.nodeName === "forward") { pos += (parseFloat(txt(e, "duration")) || 0) / div; far = Math.max(far, pos); }
+          else if (e.nodeName === "note") {
+            if (kid(e, "grace") || kid(e, "cue")) continue;
+            const isCh = !!kid(e, "chord");
+            const dur = (parseFloat(txt(e, "duration")) || 0) / div;
+            const st = isCh ? last : pos;
+            if (!isCh) { last = pos; pos += dur; lastDur = dur; lastV = txt(e, "voice") || "1"; }
+            far = Math.max(far, pos);
+            const pe = kid(e, "pitch");
+            if (!pe) continue;
+            const midi = 12 * (parseInt(txt(pe, "octave")) || 0) + (STEP[txt(pe, "step")] || 0) + Math.round(parseFloat(txt(pe, "alter")) || 0);
+            const s = txt(e, "staff") || "1", v = txt(e, "voice") || (isCh ? lastV : "1");   // 和弦裡沒寫 voice 的音照和弦第一個音
+            have.add(key(s, v, midi, st));
+            const nt = kid(e, "notations");
+            const tieEls = Array.from(e.children).filter(c => c.nodeName === "tie" && c.getAttribute("type") === "start")
+              .concat(nt ? Array.from(nt.children).filter(c => c.nodeName === "tied" && c.getAttribute("type") === "start") : []);
+            if (tieEls.length) starts.push({ ks: [key(s, v, midi, st + dur), key(s, v, midi, st + (isCh ? lastDur : dur))], tieEls });   // 和弦裡長度寫得不一樣時照和弦長度也算
+          }
+        }
+        t = far;
+      }
+      for (const st of starts) {
+        if (st.ks.some(k => have.has(k))) continue;
+        for (const el of st.tieEls) el.parentNode.removeChild(el);
+        changed = true;
+      }
+    }
+    return changed ? new XMLSerializer().serializeToString(doc) : xmlText;
+  } catch (e) { console.warn("tieTargetsMusicXML", e); return xmlText; }
+}
 function hideInvisibleMarksMusicXML(xmlText){
   hiddenTempoMarks = [];
   if (!/print-object="no"/.test(xmlText)) return xmlText;
@@ -4802,7 +4854,7 @@ function fixGraceSlurs(root){
       if (!m) return { l: b.x, t: b.y, r: b.x + b.width, b: b.y + b.height };
       const p = new DOMPoint(b.x, b.y).matrixTransform(m), q = new DOMPoint(b.x + b.width, b.y + b.height).matrixTransform(m);
       return { l: Math.min(p.x, q.x), t: Math.min(p.y, q.y), r: Math.max(p.x, q.x), b: Math.max(p.y, q.y) }; };
-    const heads = [...svg.querySelectorAll(".vf-notehead path")].map(boxOf).filter(h => h.r > h.l && h.b > h.t);
+    const heads = [...svg.querySelectorAll(".vf-notehead path")].map(el => Object.assign(boxOf(el), { el })).filter(h => h.r > h.l && h.b > h.t);
     if (heads.length < 3) return 0;
     const hs = heads.map(h => h.b - h.t).sort((a, b) => a - b), med = hs[hs.length >> 1];
     const isGrace = h => (h.b - h.t) < med * 0.8 && (h.r - h.l) < med * 1.1;
@@ -4825,10 +4877,17 @@ function fixGraceSlurs(root){
       const M = cand.reduce((a, h) => Math.abs((h.t + h.b) / 2 - gy) + (h.l - G.r) * 0.2 < Math.abs((a.t + a.b) / 2 - gy) + (a.l - G.r) * 0.2 ? h : a);
       const mid = (P[0][1] + P[3][1]) / 2, dir = Math.sign((P[1][1] + P[2][1]) / 2 - mid) || 1;
       const sample = Q => Array.from({ length: 25 }, (_, i) => [cub(Q[0][0], Q[1][0], Q[2][0], Q[3][0], i / 24), cub(Q[0][1], Q[1][1], Q[2][1], Q[3][1], i / 24)]);
-      if (!hits(sample(P), [G, M], 0.5)) continue;                       // 沒碰到別的符頭:照原樣
+      // 主音的符桿在圓滑線那一側(圓滑線在下、符桿朝下;在上、朝上):照印刷慣例接到符桿尾端,不穿過符桿
+      let stem = null;
+      try { const g = M.el.closest(".vf-stavenote"), se = g && g.querySelector(".vf-stem path"); if (se) { const b = boxOf(se); if (dir > 0 ? b.b > M.b + 5 : b.t < M.t - 5) stem = b; } } catch (e) {}
+      const crossStem = Q => { if (!stem) return false; const sx = (stem.l + stem.r) / 2, pts = sample(Q);   // 線段跨過符桿那條直線、交點在符桿中段
+        for (let i = 1; i < pts.length; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; if ((x0 - sx) * (x1 - sx) > 0 || x0 === x1) continue;
+          const y = y0 + (y1 - y0) * (sx - x0) / (x1 - x0); if (y > stem.t + 2 && y < stem.b - 2) return true; } return false; };
+      if (!hits(sample(P), [G, M], 0.5) && !crossStem(P)) continue;     // 沒碰到別的符頭/主音符桿:照原樣
       const S = [(G.l + G.r) / 2, dir > 0 ? G.b + GRACE_SLUR.gap : G.t - GRACE_SLUR.gap];
       const mcy = (M.t + M.b) / 2, mw = M.r - M.l;
       const ends = [[M.l + mw * 0.3, dir > 0 ? M.b + GRACE_SLUR.gap : M.t - GRACE_SLUR.gap], [M.l - GRACE_SLUR.gap, mcy + dir * 1.5]];
+      if (stem) ends.unshift([stem.l - GRACE_SLUR.gap * 1.5, dir > 0 ? stem.b + GRACE_SLUR.gap : stem.t - GRACE_SLUR.gap]);
       let done = false;
       for (const E of ends) {
         if (E[0] - S[0] < 4) continue;
@@ -4836,7 +4895,7 @@ function fixGraceSlurs(root){
           const k = 1 / 0.75, ax = S[0] + (E[0] - S[0]) * 0.25, bx = E[0] - (E[0] - S[0]) * 0.25;
           const yo = y => y + dir * H * k, yi = y => y + dir * (H - GRACE_SLUR.thick) * k;
           const outer = [S, [ax, yo(S[1])], [bx, yo(E[1])], E];
-          if (hits(sample(outer), [G, M], -GRACE_SLUR.pad)) continue;
+          if (hits(sample(outer), [G, M], -GRACE_SLUR.pad) || crossStem(outer)) continue;
           if (hits(sample(outer).slice(0, 22), [G], 0.3) ) continue;      // 不穿過主音本身(終點附近除外)
           p.setAttribute("d", `M${f(S[0])} ${f(S[1])}C${f(ax)} ${f(yi(S[1]))} ${f(bx)} ${f(yi(E[1]))} ${f(E[0])} ${f(E[1])}C${f(bx)} ${f(yo(E[1]))} ${f(ax)} ${f(yo(S[1]))} ${f(S[0])} ${f(S[1])}Z`);
           p.dataset.graceSlur = "1"; n++; done = true; break;
@@ -5267,7 +5326,7 @@ async function renderScore(xmlText){
   osmd.EngravingRules.AutoGenerateMultipleRestMeasuresFromRestMeasures = mergeRests;
 
   const transposedXml = transposeSemitones ? transposeMusicXML(xmlText, transposeSemitones) : xmlText;
-  const beamedXml = stemConventionMusicXML(tupletSecondaryBeamsMusicXML(autoBeamMusicXML(drumStemFixMusicXML(tameFarDirectionsMusicXML(hideInvisibleMarksMusicXML(osmdCrashGuardMusicXML(transposedXml)))))));   // 符桿方向要在補完符尾之後算(同一組符尾要一起決定)
+  const beamedXml = stemConventionMusicXML(tupletSecondaryBeamsMusicXML(autoBeamMusicXML(drumStemFixMusicXML(tameFarDirectionsMusicXML(hideInvisibleMarksMusicXML(tieTargetsMusicXML(osmdCrashGuardMusicXML(transposedXml))))))));   // 符桿方向要在補完符尾之後算(同一組符尾要一起決定)
   const finalXml = mergeRests ? mergeRestMeasures(beamedXml) : splitRestMeasures(beamedXml);
   await osmd.load(finalXml);
   hideHiddenTempoMarks(osmd);
