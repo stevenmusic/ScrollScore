@@ -4740,6 +4740,148 @@ function inlineTempoMarks(root){
     return n;
   } catch (e) { console.warn("inlineTempoMarks", e); return 0; }
 }
+/* 兩個聲部相差二度的符頭錯開(VOICE_SECOND / offsetVoiceSeconds,使用者 2026-12「做 1-3」,專業排版檢查時發現):同一譜表同一時間,
+   符桿朝上的聲部比符桿朝下的聲部高一個二度時,兩個符頭疊在一起(蕭邦 Op.10-4 第 45 小節)。
+   印刷慣例(Gould《Behind Bars》):上面的音放在右邊、下面的音放在左邊,兩個符頭並排。OSMD(VexFlow)沒有錯開。
+   畫完後:優先把符桿朝上那個音整組(符頭、符桿、旗、附點)往右移一個符頭寬;它有符尾連線或升降記號(移過去會壓到另一個符頭)時改把
+   下面那個往左移;它也有符尾連線或附點時不動。移過去會碰到別的音符就不動。鼓譜不套用(鼓譜照原檔)。 */
+const VOICE_SECOND = { on: true };
+function offsetVoiceSeconds(o, root){
+  if (!VOICE_SECOND.on) return 0;
+  try {
+    const svg = (root || $("score")).querySelector("svg");
+    if (!svg || !o || !o.GraphicSheet) return 0;
+    if (/<sign>\s*percussion/.test(typeof lastRenderedXml === "string" ? lastRenderedXml : "")) return 0;   // 鼓譜照原檔
+    const el = sn => sn && sn.attrs && svg.querySelector("#vf-" + CSS.escape(sn.attrs.id));
+    const hasMod = (sn, cat) => (sn.modifiers || []).some(m => m.getCategory && m.getCategory() === cat);
+    const headBoxes = g => [...g.querySelectorAll(".vf-notehead path")].map(p => p.getBBox());
+    const allHeads = [...svg.querySelectorAll(".vf-stavenote")].map(g => ({ g, B: headBoxes(g) }));
+    let n = 0;
+    for (const row of o.GraphicSheet.MeasureList) for (const gm of row || []) {
+      if (!gm || !gm.staffEntries) continue;
+      for (const se of gm.staffEntries) {
+        const vs = (se.graphicalVoiceEntries || []).map(ve => ve.notes && ve.notes[0] && ve.notes[0].vfnote && ve.notes[0].vfnote[0]).filter(sn => sn && sn.getKeyProps && !(sn.isRest && sn.isRest()) && (!sn.getCategory || sn.getCategory() === "stavenotes"));
+        if (vs.length < 2) continue;
+        for (const up of vs) for (const dn of vs) {
+          if (up === dn || up.getStemDirection() !== 1 || dn.getStemDirection() !== -1) continue;
+          const lowUp = Math.min(...up.getKeyProps().map(k => k.line)), highDn = Math.max(...dn.getKeyProps().map(k => k.line));
+          if (Math.abs(lowUp - highDn - 0.5) > 1e-6) continue;   // 只處理二度
+          const gu = el(up), gd = el(dn); if (!gu || !gd || gu.getAttribute("transform") || gd.getAttribute("transform")) continue;
+          const hu = headBoxes(gu), hd = headBoxes(gd); if (!hu.length || !hd.length) continue;
+          const xu = Math.min(...hu.map(b => b.x)), xd = Math.min(...hd.map(b => b.x)), w = Math.max(...hd.map(b => b.width), ...hu.map(b => b.width));
+          if (Math.abs(xu - xd) > w * 0.5) continue;   // 已經錯開
+          const canUp = !up.beam && !hasMod(up, "accidentals");
+          const canDn = !dn.beam && !hasMod(dn, "dots");
+          const tries = []; if (canUp) tries.push([gu, hu, xd + w - xu]); if (canDn) tries.push([gd, hd, xu - w - xd]);
+          for (const [g, H, dx] of tries) {
+            const moved = H.map(b => ({ l: b.x + dx + 0.3, r: b.x + b.width + dx - 0.3, t: b.y + 0.3, b: b.y + b.height - 0.3 }));
+            const hit = allHeads.some(A => A.g !== gu && A.g !== gd && A.B.some(b => moved.some(m => m.l < b.x + b.width && b.x < m.r && m.t < b.y + b.height && b.y < m.b)));
+            if (hit) continue;
+            g.setAttribute("transform", `translate(${dx.toFixed(2)} 0)`); g.dataset.voiceSecond = "1"; n++; break;
+          }
+        }
+      }
+    }
+    return n;
+  } catch (e) { console.warn("offsetVoiceSeconds", e); return 0; }
+}
+/* 倚音圓滑線不穿過別的符頭(GRACE_SLUR / fixGraceSlurs,使用者 2026-12「做 1-3」,專業排版檢查時發現):VexFlow 的倚音圓滑線
+   從倚音左緣畫到主音右邊再過去一點、固定往下彎,主音底下緊貼著另一個聲部的音時(莫札特〈紫羅蘭〉第 4/9/11 小節:左手 B3 下面 G3)
+   圓滑線從那個符頭中間穿過。印刷慣例(Gould):倚音圓滑線很短,從倚音符頭下方(符桿朝上時)接到主音符頭的左下方或左邊。
+   畫完後:倚音圓滑線碰到「倚音與主音以外」的符頭時,改從倚音符頭下緣中間接到 ① 主音符頭左下 ② 主音符頭左邊中間,
+   拱高從 GRACE_SLUR.heights 大的試到小的,第一個不碰任何別的符頭的就用;都不行照原樣。沒有碰到的倚音圓滑線不動。鼓譜不套用。 */
+const GRACE_SLUR = { on: true, heights: [4, 3.5, 3, 2.5, 2, 1.5], thick: 1.6, gap: 1.2, pad: 0.6 };
+function fixGraceSlurs(root){
+  if (!GRACE_SLUR.on) return 0;
+  try {
+    const svg = (root || $("score")).querySelector("svg"); if (!svg) return 0;
+    if (/<sign>\s*percussion/.test(typeof lastRenderedXml === "string" ? lastRenderedXml : "")) return 0;
+    const ties = [...svg.querySelectorAll(".vf-stavetie path")]; if (!ties.length) return 0;
+    const base = svg.getCTM(); const inv = base ? base.inverse() : null;
+    const boxOf = el => { const b = el.getBBox(); let m = null; try { const c = el.getCTM(); m = inv && c ? inv.multiply(c) : null; } catch (e) {}
+      if (!m) return { l: b.x, t: b.y, r: b.x + b.width, b: b.y + b.height };
+      const p = new DOMPoint(b.x, b.y).matrixTransform(m), q = new DOMPoint(b.x + b.width, b.y + b.height).matrixTransform(m);
+      return { l: Math.min(p.x, q.x), t: Math.min(p.y, q.y), r: Math.max(p.x, q.x), b: Math.max(p.y, q.y) }; };
+    const heads = [...svg.querySelectorAll(".vf-notehead path")].map(boxOf).filter(h => h.r > h.l && h.b > h.t);
+    if (heads.length < 3) return 0;
+    const hs = heads.map(h => h.b - h.t).sort((a, b) => a - b), med = hs[hs.length >> 1];
+    const isGrace = h => (h.b - h.t) < med * 0.8 && (h.r - h.l) < med * 1.1;
+    const cub = (a, b, c, d, t) => { const u = 1 - t; return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d; };
+    const hits = (pts, skip, pad) => heads.some(h => !skip.includes(h) && pts.some(([x, y]) => x > h.l + pad && x < h.r - pad && y > h.t + pad && y < h.b - pad));
+    const f = t => +t.toFixed(3);
+    let n = 0;
+    for (const p of ties) {
+      if (p.dataset.graceSlur) continue;
+      const v = ((p.getAttribute("d") || "").match(/-?\d*\.?\d+(?:e-?\d+)?/gi) || []).map(Number);
+      if (!/^\s*M[^A-Za-z]+C/.test(p.getAttribute("d") || "") || v.length < 8 || v.some(x => !isFinite(x))) continue;
+      const P = [[v[0], v[1]], [v[2], v[3]], [v[4], v[5]], [v[6], v[7]]];
+      const near = (pt, h) => pt[0] > h.l - 3 && pt[0] < h.r + 3 && pt[1] > h.t - 8 && pt[1] < h.b + 8;
+      let G = null, gi = -1;
+      for (const [i, pt] of [[0, P[0]], [1, P[3]]]) { const c = heads.find(h => isGrace(h) && near(pt, h)); if (c) { G = c; gi = i; break; } }
+      if (!G) continue;
+      const other = gi === 0 ? P[3] : P[0], gy = (G.t + G.b) / 2;
+      const cand = heads.filter(h => h !== G && !isGrace(h) && h.l > G.r - 1 && h.l < Math.max(other[0], G.r) + 3);
+      if (!cand.length) continue;
+      const M = cand.reduce((a, h) => Math.abs((h.t + h.b) / 2 - gy) + (h.l - G.r) * 0.2 < Math.abs((a.t + a.b) / 2 - gy) + (a.l - G.r) * 0.2 ? h : a);
+      const mid = (P[0][1] + P[3][1]) / 2, dir = Math.sign((P[1][1] + P[2][1]) / 2 - mid) || 1;
+      const sample = Q => Array.from({ length: 25 }, (_, i) => [cub(Q[0][0], Q[1][0], Q[2][0], Q[3][0], i / 24), cub(Q[0][1], Q[1][1], Q[2][1], Q[3][1], i / 24)]);
+      if (!hits(sample(P), [G, M], 0.5)) continue;                       // 沒碰到別的符頭:照原樣
+      const S = [(G.l + G.r) / 2, dir > 0 ? G.b + GRACE_SLUR.gap : G.t - GRACE_SLUR.gap];
+      const mcy = (M.t + M.b) / 2, mw = M.r - M.l;
+      const ends = [[M.l + mw * 0.3, dir > 0 ? M.b + GRACE_SLUR.gap : M.t - GRACE_SLUR.gap], [M.l - GRACE_SLUR.gap, mcy + dir * 1.5]];
+      let done = false;
+      for (const E of ends) {
+        if (E[0] - S[0] < 4) continue;
+        for (const H of GRACE_SLUR.heights) {
+          const k = 1 / 0.75, ax = S[0] + (E[0] - S[0]) * 0.25, bx = E[0] - (E[0] - S[0]) * 0.25;
+          const yo = y => y + dir * H * k, yi = y => y + dir * (H - GRACE_SLUR.thick) * k;
+          const outer = [S, [ax, yo(S[1])], [bx, yo(E[1])], E];
+          if (hits(sample(outer), [G, M], -GRACE_SLUR.pad)) continue;
+          if (hits(sample(outer).slice(0, 22), [G], 0.3) ) continue;      // 不穿過主音本身(終點附近除外)
+          p.setAttribute("d", `M${f(S[0])} ${f(S[1])}C${f(ax)} ${f(yi(S[1]))} ${f(bx)} ${f(yi(E[1]))} ${f(E[0])} ${f(E[1])}C${f(bx)} ${f(yo(E[1]))} ${f(ax)} ${f(yo(S[1]))} ${f(S[0])} ${f(S[1])}Z`);
+          p.dataset.graceSlur = "1"; n++; done = true; break;
+        }
+        if (done) break;
+      }
+    }
+    return n;
+  } catch (e) { console.warn("fixGraceSlurs", e); return 0; }
+}
+/* 圓滑線外面的裝飾音記號(liftSlurOrnaments,跟 slurSnapEnds 一起):圓滑線端點拉回到有裝飾音記號(顫音、迴音…)的音旁邊之後,
+   把那個音在圓滑線那一側的記號(含記號上的升降)整組往外移到離圓滑線 SLUR_ORN_GAP 格。 */
+const SLUR_ORN_IDS = new Set(), SLUR_ORN_GAP = 0.4;
+function liftSlurOrnaments(root){
+  let n = 0;
+  try {
+    const svg = (root || $("score")).querySelector("svg"); if (!svg || !SLUR_ORN_IDS.size) return 0;
+    const curves = [...svg.querySelectorAll(".vf-curve path")].map(p => { const b = p.getBBox(); return { p, b, pts: null }; });
+    const ptsOf = c => { if (!c.pts) { const L = c.p.getTotalLength(), N = Math.max(40, Math.ceil(L / 2)); c.pts = Array.from({ length: N + 1 }, (_, i) => c.p.getPointAtLength(L * i / N)); } return c.pts; };
+    for (const id of SLUR_ORN_IDS) {
+      const g = svg.querySelector("#vf-" + CSS.escape(id)); if (!g) continue;
+      const hb = [...g.querySelectorAll(".vf-notehead path")].map(p => p.getBBox()); if (!hb.length) continue;
+      const ht = Math.min(...hb.map(b => b.y)), hbot = Math.max(...hb.map(b => b.y + b.height));
+      const mods = [...g.querySelectorAll(".vf-modifiers path")].map(p => ({ p, b: p.getBBox() }));
+      for (const up of [true, false]) {
+        const side = mods.filter(m => up ? m.b.y + m.b.height < ht - 2 : m.b.y > hbot + 2);
+        if (!side.length) continue;
+        const l = Math.min(...side.map(m => m.b.x)) - 1, r = Math.max(...side.map(m => m.b.x + m.b.width)) + 1;
+        const t = Math.min(...side.map(m => m.b.y)), bt = Math.max(...side.map(m => m.b.y + m.b.height));
+        let lim = null;
+        for (const c of curves) {
+          if (c.b.x > r || c.b.x + c.b.width < l) continue;
+          for (const q of ptsOf(c)) if (q.x >= l && q.x <= r && (up ? q.y < ht : q.y > hbot)) lim = lim == null ? q.y : (up ? Math.min(lim, q.y) : Math.max(lim, q.y));
+        }
+        if (lim == null) continue;
+        const dy = up ? Math.min(0, lim - SLUR_ORN_GAP * 10 - bt) : Math.max(0, lim + SLUR_ORN_GAP * 10 - t);
+        if (Math.abs(dy) < 0.05) continue;
+        for (const m of side) m.p.setAttribute("transform", `translate(0 ${dy.toFixed(2)})`);
+        n++;
+      }
+    }
+  } catch (e) { console.warn("liftSlurOrnaments", e); }
+  SLUR_ORN_IDS.clear();
+  return n;
+}
 function extendLedgerLineStems(root){
   const svg = (root || $("score")).querySelector("svg");
   if (!svg) return;
@@ -4926,13 +5068,31 @@ function slurSnapEnds(gs){
       for (const se of ses) for (const v of se.graphicalVoiceEntries) if (v.notes.some(n => n.sourceNote === note)) ve = v;
       if (!ve || ve.parentStaffEntry.parentMeasure.ParentStaffLine !== line) return;
       const stem = ve.parentVoiceEntry.StemDirection;   // StemDirectionType:Up 0、Down 1、None 2
-      if (below ? stem === 1 : stem === 0) return;
+      const stemSide = below ? stem === 1 : stem === 0;
+      if (stemSide && !ve.parentVoiceEntry.OrnamentContainer) return;
       const ps = ve.PositionAndShape, top = ps.AbsolutePosition.y - sy + ps.BorderMarginTop, bot = ps.AbsolutePosition.y - sy + ps.BorderMarginBottom;
       if (!isFinite(top) || !isFinite(bot)) return;
       // 指法、裝飾音記號(顫音、迴音…)、不認得的演奏記號(延長記號等)在那一側時不拉回:OSMD 原本的端點已經讓開它們
       // (布拉姆斯小提琴協奏曲第 1 小節:拉回後壓到指法「4」)
       const pve = ve.parentVoiceEntry;
-      if ((pve.TechnicalInstructions || []).length || ve.notes.some(n => n.sourceNote && n.sourceNote.Fingering) || pve.OrnamentContainer) return;
+      if ((pve.TechnicalInstructions || []).length || ve.notes.some(n => n.sourceNote && n.sourceNote.Fingering)) return;
+      // 裝飾音記號(顫音、迴音…)在那一側:照印刷慣例(Gould)圓滑線從音符旁邊開始、裝飾音記號放在圓滑線外面
+      // (〈致克羅伊〉第 2 小節以前起點離音符 6 格)。輪廓線在這個音的範圍改成符頭,畫完 liftSlurOrnaments 把記號往外移
+      let orn = null;
+      if (pve.OrnamentContainer && /<sign>\s*percussion/.test(typeof lastRenderedXml === "string" ? lastRenderedXml : "")) return;   // 鼓譜照舊
+      if (pve.OrnamentContainer) {
+        const op = pve.OrnamentContainer.placement;              // 0 上、1 下,沒寫在上面
+        if ((op === 1) === below) {
+          let ht = Infinity, hb = -Infinity;
+          for (const gn of ve.notes) { const q = gn.PositionAndShape; if (!q) continue; const y = q.AbsolutePosition.y - sy; ht = Math.min(ht, y + q.BorderMarginTop); hb = Math.max(hb, y + q.BorderMarginBottom); }
+          const sn = ve.notes[0] && ve.notes[0].vfnote && ve.notes[0].vfnote[0];
+          if (!isFinite(ht) || !sn || !sn.attrs) return;
+          // 符桿在圓滑線那一側:端點在符桿尾端(沒有符尾連線的音,符桿長 3.5 格 = 符頭中心往外 3.5)
+          if (stemSide) { if (sn.beam) return; orn = { ve, id: sn.attrs.id, v: below ? hb - 0.5 + 3.5 : ht + 0.5 - 3.5 }; }
+          else orn = { ve, id: sn.attrs.id, v: below ? hb : ht };
+        }
+      }
+      if (stemSide && !orn) return;
       let art = 0;
       for (const a of pve.Articulations || []) {
         const e = a.articulationEnum != null ? a.articulationEnum : a;
@@ -4942,8 +5102,8 @@ function slurSnapEnds(gs){
         if (!SLUR_SNAP.art[e]) return;
         art = Math.max(art, SLUR_SNAP.art[e]);
       }
-      const target = below ? bot + SLUR_SNAP.gap + art : top - SLUR_SNAP.gap - art;
-      if (below ? pt.y > target + SLUR_SNAP.far : pt.y < target - SLUR_SNAP.far) { pt.y = target; moved = true; }
+      const target = orn ? (below ? orn.v + SLUR_SNAP.gap + art : orn.v - SLUR_SNAP.gap - art) : (below ? bot + SLUR_SNAP.gap + art : top - SLUR_SNAP.gap - art);
+      if (below ? pt.y > target + SLUR_SNAP.far : pt.y < target - SLUR_SNAP.far) { pt.y = target; moved = true; if (orn) (gs.__orn = gs.__orn || []).push(orn); }
     };
     fix(gs.bezierStartPt, slur.StartNote, [gs.staffEntries[0]]);
     fix(gs.bezierEndPt, slur.EndNote, [gs.staffEntries[gs.staffEntries.length - 1]]);
@@ -5030,6 +5190,15 @@ function installSlurFlattening(){
             if (v == null) continue;                                             // 圓滑線範圍外:照輪廓線
             pre[i] = above ? Math.max(floorV, v) : Math.min(floorV, v);           // 不比原本的輪廓更外面
           }
+        }
+        // 端點拉回到裝飾音記號裡面的音:這個音的範圍輪廓改成符頭(記號之後移到圓滑線外面)
+        for (const o of this.__orn || []) {
+          try {
+            const q = o.ve.PositionAndShape, lx = line.PositionAndShape.AbsolutePosition.x;
+            const l = q.AbsolutePosition.x - lx + q.BorderMarginLeft, r = q.AbsolutePosition.x - lx + q.BorderMarginRight;
+            for (let i = 0; i < pre.length; i++) { const x = (x0i + i) / su; if (x >= l - 0.5 && x <= r + 0.5) pre[i] = o.v; }
+            SLUR_ORN_IDS.add(o.id);
+          } catch (e) {}
         } }
       const orig1 = bez(P1, P2), h1 = height(orig1);
       // 原本的曲線有些地方就已經比 clear 近(端點附近、跟別的圓滑線很近):只要不比原本更近就可以
@@ -5118,6 +5287,7 @@ async function renderScore(xmlText){
   bravuraNoteheads();   // 符頭換成 Bravura 的輪廓(比較橢圓)
   reshapeTies();        // 延音線照長度決定高度
   spaceTempoMarks();    // 「♩ = 56」等號前空一格
+  offsetVoiceSeconds(osmd, $("score")); fixGraceSlurs($("score")); liftSlurOrnaments($("score"));   // 兩個聲部相差二度的符頭錯開
   roundRehearsalBoxes();
   tagChordSymbols(osmd);
   alignDynamicsBetweenStaves(osmd, $("score"));
@@ -18454,6 +18624,7 @@ async function renderPageOsmd(contentW, sp){
   bravuraNoteheads(host);
   reshapeTies(host);
   spaceTempoMarks(host);
+  offsetVoiceSeconds(o, host); fixGraceSlurs(host); liftSlurOrnaments(host);
   roundRehearsalBoxes(host);
   tagChordSymbols(o);
   alignDynamicsBetweenStaves(o, host);
