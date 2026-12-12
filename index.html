@@ -3509,6 +3509,141 @@ function osmdCrashGuardMusicXML(xmlText){
     return changed ? new XMLSerializer().serializeToString(doc) : xmlText;
   } catch (e) { console.warn("osmdCrashGuardMusicXML", e); return xmlText; }
 }
+// 連音沒寫開始/結束標記(畫譜用的 XML;TUPLET_FIX):有的檔案只寫 <time-modification>,沒有 <tuplet>,
+// OSMD 會照一般音符排間距,音符擠出小節線、跟下一小節的音疊在一起。同一小節同一聲部完全沒有 <tuplet> 時,
+// 連續同比例的音照時值湊滿一組(總長 = 實際個數 × 最短的音)補上開始/結束(不畫括號);湊不滿就不動。播放照原檔。
+const TUPLET_FIX = { on: true };
+function tupletTagsMusicXML(xmlText){
+  if (!TUPLET_FIX.on || !/<time-modification/.test(xmlText) || /<sign>\s*percussion/.test(xmlText)) return xmlText;   // 鼓譜先不動
+  try {
+    const doc = new DOMParser().parseFromString(xmlText, "text/xml");
+    if (doc.getElementsByTagName("parsererror")[0]) return xmlText;
+    const kid = (el, n) => Array.from(el.children).find(c => c.nodeName === n);
+    const txt = (el, n) => { const c = kid(el, n); return c ? c.textContent.trim() : ""; };
+    const addTup = (note, type) => {
+      let nt = kid(note, "notations");
+      if (!nt) { nt = doc.createElement("notations"); const after = Array.from(note.children).find(c => ["lyric", "play", "listen"].includes(c.nodeName)); note.insertBefore(nt, after || null); }
+      const t = doc.createElement("tuplet"); t.setAttribute("type", type); if (type === "start") t.setAttribute("bracket", "no");
+      nt.appendChild(t);
+    };
+    let changed = false;
+    for (const m of Array.from(doc.getElementsByTagName("measure"))) {
+      if (!m.getElementsByTagName("time-modification")[0]) continue;
+      const seqs = new Map();
+      for (const e of Array.from(m.children)) {
+        if (e.nodeName !== "note" || kid(e, "grace") || kid(e, "chord")) continue;
+        const k = (txt(e, "staff") || "1") + "|" + (txt(e, "voice") || "1");
+        if (!seqs.has(k)) seqs.set(k, []);
+        seqs.get(k).push(e);
+      }
+      for (const notes of seqs.values()) {
+        if (notes.some(e => e.getElementsByTagName("tuplet")[0])) continue;
+        let grp = [], ratio = "", cum = 0, minD = Infinity;
+        const reset = () => { grp = []; ratio = ""; cum = 0; minD = Infinity; };
+        for (const e of notes) {
+          const tm = kid(e, "time-modification"), d = parseFloat(txt(e, "duration")) || 0;
+          if (!tm || !(d > 0)) { reset(); continue; }
+          const a = parseFloat(txt(tm, "actual-notes")), r = txt(tm, "actual-notes") + ":" + txt(tm, "normal-notes");
+          if (!(a > 1)) { reset(); continue; }
+          if (r !== ratio) reset();
+          ratio = r; grp.push(e); cum += d; minD = Math.min(minD, d);
+          const span = a * minD;
+          if (Math.abs(cum - span) < 1e-6 * span) {
+            if (grp.length >= 2) { addTup(grp[0], "start"); addTup(grp[grp.length - 1], "stop"); changed = true; }
+            reset();
+          } else if (cum > span) reset();
+        }
+      }
+    }
+    return changed ? new XMLSerializer().serializeToString(doc) : xmlText;
+  } catch (e) { console.warn("tupletTagsMusicXML", e); return xmlText; }
+}
+// 記號的 <offset>(畫譜用的 XML;DIR_OFFSET):MuseScore 等用「往前/往後挪多少」擺力度/文字,OSMD 完全不理,
+// 記號被畫在錯的拍子(上一小節結尾的 f 疊到下一小節第一拍的 sf 上)。照挪動量算出時間:離同一譜表的起音不到一個十六分音符
+// 就把 <direction> 搬到那個音前面,在長音中間就用 backup/forward 放在那個時間;拿掉 <offset>。之後同一譜表、同一時間、同一側、字型一樣的斜體文字合併成一行
+// (「piu」「cresc.」兩個記號疊在一起 → 「piu cresc.」)。播放照原檔。
+const DIR_OFFSET = { on: true, mergeWords: true, snap: 0.25 };   // snap:離起音幾拍(四分音符)以內就對齊那個音
+function directionOffsetsMusicXML(xmlText){
+  if (!DIR_OFFSET.on || !/<direction\b/.test(xmlText) || /<sign>\s*percussion/.test(xmlText)) return xmlText;   // 鼓譜先不動
+  try {
+    const doc = new DOMParser().parseFromString(xmlText, "text/xml");
+    if (doc.getElementsByTagName("parsererror")[0]) return xmlText;
+    const kid = (el, n) => Array.from(el.children).find(c => c.nodeName === n);
+    const txt = (el, n) => { const c = kid(el, n); return c ? c.textContent.trim() : ""; };
+    let changed = false, div = 1;
+    for (const m of Array.from(doc.getElementsByTagName("measure"))) {
+      // 每個元素的時間(這一小節內,以 divisions 計)
+      const walk = () => {
+        let pos = 0, last = 0; const out = [];
+        for (const e of Array.from(m.children)) {
+          if (e.nodeName === "attributes") { const dv = parseFloat(txt(e, "divisions")); if (dv > 0) div = dv; }
+          if (e.nodeName === "backup") pos -= parseFloat(txt(e, "duration")) || 0;
+          else if (e.nodeName === "forward") pos += parseFloat(txt(e, "duration")) || 0;
+          else if (e.nodeName === "note") {
+            if (kid(e, "grace") || kid(e, "cue")) { out.push({ e, t: pos }); continue; }
+            const ch = !!kid(e, "chord"), st = ch ? last : pos;
+            out.push({ e, t: st, onset: !ch, end: st + (parseFloat(txt(e, "duration")) || 0) });
+            if (!ch) { last = pos; pos += parseFloat(txt(e, "duration")) || 0; }
+          } else out.push({ e, t: pos });
+        }
+        return out;
+      };
+      if (m.getElementsByTagName("offset")[0]) {
+        const items = walk();
+        const onsets = items.filter(o => o.onset);
+        for (const o of items) {
+          if (o.e.nodeName !== "direction") continue;
+          const off = kid(o.e, "offset"); if (!off) continue;
+          const d = parseFloat(off.textContent) || 0;
+          o.e.removeChild(off); changed = true;
+          if (Math.abs(d) < 1e-9) continue;
+          const staff = txt(o.e, "staff") || "1";
+          const cands = onsets.filter(n => (txt(n.e, "staff") || "1") === staff);
+          if (!cands.length) continue;
+          const far = items.reduce((a, x) => Math.max(a, x.end || x.t), 0);
+          const target = Math.max(0, Math.min(far > 0 ? far - 1e-6 : 0, o.t + d));
+          const best = cands.reduce((a, b) => Math.abs(b.t - target) < Math.abs(a.t - target) ? b : a);
+          if (Math.abs(best.t - target) <= div * DIR_OFFSET.snap) {          // 離起音不到一個十六分音符:對齊那個音
+            if (Math.abs(best.t - o.t) > 1e-9) m.insertBefore(o.e, best.e);
+          } else {                                                             // 在長音中間:用 backup/forward 放在原本的時間
+            const dd = Math.round(target - o.t); if (!dd) continue;
+            const mk = (tag, v) => { const e = doc.createElement(tag), du = doc.createElement("duration"); du.textContent = String(v); e.appendChild(du); return e; };
+            m.insertBefore(mk(dd < 0 ? "backup" : "forward", Math.abs(dd)), o.e);
+            m.insertBefore(mk(dd < 0 ? "forward" : "backup", Math.abs(dd)), o.e.nextSibling);
+          }
+        }
+      }
+      if (!DIR_OFFSET.mergeWords) continue;
+      // 同一時間、同一譜表、同一側的斜體文字合併
+      const groups = new Map();
+      for (const o of walk()) {
+        if (o.e.nodeName !== "direction") continue;
+        const dts = Array.from(o.e.children).filter(c => c.nodeName === "direction-type");
+        if (dts.length !== 1) continue;
+        const ws = Array.from(dts[0].children);
+        if (ws.length !== 1 || ws[0].nodeName !== "words") continue;
+        const w = ws[0];
+        if (w.getAttribute("font-style") !== "italic" || /bold/.test(w.getAttribute("font-weight") || "")) continue;
+        if (w.getAttribute("print-object") === "no" || kid(o.e, "offset")) continue;
+        const k = Math.round(o.t * 1e4) + "|" + (txt(o.e, "staff") || "1") + "|" + (o.e.getAttribute("placement") || "") + "|" + (w.getAttribute("font-size") || "");
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push({ dir: o.e, w });
+      }
+      for (const g of groups.values()) {
+        if (g.length < 2) continue;
+        const head = g[0];
+        head.w.textContent = g.map(x => x.w.textContent.trim()).filter(Boolean).join(" ");
+        for (const x of g.slice(1)) {
+          // <sound> 留著(搬到第一個)
+          const snd = kid(x.dir, "sound"); if (snd && !kid(head.dir, "sound")) head.dir.appendChild(snd);
+          x.dir.parentNode.removeChild(x.dir);
+        }
+        changed = true;
+      }
+    }
+    return changed ? new XMLSerializer().serializeToString(doc) : xmlText;
+  } catch (e) { console.warn("directionOffsetsMusicXML", e); return xmlText; }
+}
 // 延音線接不到下一個音(畫譜用的 XML;TIE_FIX):延音線一定接到同一聲部、剛好在這個音結束時開始的同一個音高。
 // 樂譜檔常有錯的(A♭ 接到 A、接到另一個聲部的同音),OSMD 會往後找同一聲部下一個同音高的音、畫成一條穿過好幾小節的長線。
 // 找不到合法的終點就不畫這條延音線(播放照原檔)。
@@ -4520,6 +4655,18 @@ function avoidExpressionOverlap(o, root){
       const cy = R0.y + R0.height / 2;
       const dir = cy < it.top ? -1 : cy > it.bot ? 1 : 0;
       if (!dir || !collide(R0)) continue;
+      // 文字往右碰到同一排、在它後面的另一個記號(「sempre」接「p」):先試著整段往左挪到剛好在它前面(印刷慣例 sempre p),最多 EXPR_MAX
+      {
+        const nxt = obs.filter(ob => ob.txt && ob.el && ob.x > R0.x + 1 && ob.x < R0.x + R0.width && ob.y < R0.y + R0.height && ob.y + ob.h > R0.y);
+        if (nxt.length) {
+          const sx = Math.min(...nxt.map(ob => ob.x)) - EXPR_GAP - (R0.x + R0.width);
+          if (sx < 0 && -sx <= EXPR_MAX && !collide({ x: R0.x + sx - EXPR_GAP / 2, y: R0.y, width: R0.width + EXPR_GAP / 2, height: R0.height })) {
+            for (const n of it.group) { const t = tr(n); n.setAttribute("transform", `translate(${(t[0] + sx).toFixed(2)} ${t[1].toFixed(2)})`); }
+            for (const n of it.group) { const b = n.getBBox(), t = tr(n); obs.push({ x: b.x + t[0], y: b.y + t[1], w: b.width, h: b.height, el: n, dx: t[0], dy: t[1] }); }
+            moved++; continue;
+          }
+        }
+      }
       let d = 0, ok = false;
       for (let k = 0; k < 10 && Math.abs(d) <= EXPR_MAX; k++) {
         const R = { x: R0.x, y: R0.y + d, width: R0.width, height: R0.height };
@@ -4537,6 +4684,24 @@ function avoidExpressionOverlap(o, root){
       // 新位置也是之後其他文字的障礙
       for (const n of it.group) { const b = n.getBBox(), t = tr(n); obs.push({ x: b.x + t[0], y: b.y + t[1], w: b.width, h: b.height, el: n, dx: t[0], dy: t[1] }); }
       moved++;
+    }
+    // 移完以後兩個文字疊在同一排(各自往外移、剛好移到一起):左邊那個往左挪到剛好在右邊那個前面,不行就右邊那個往右
+    {
+      const live = items.filter(it => !it.skip);
+      const boxOf = it => { const b = it.node.getBBox(), t = tr(it.node), desc = /[gjpqyf,;]/.test(it.node.textContent);
+        return { x: b.x + t[0] + 0.3, y: b.y + t[1] + b.height * 0.22, width: b.width - 0.6, height: b.height * (desc ? 0.73 : 0.6) }; };
+      const shift = (it, dx) => { for (const n of it.group) { const t = tr(n); n.setAttribute("transform", `translate(${(t[0] + dx).toFixed(2)} ${t[1].toFixed(2)})`); }
+        for (const n of it.group) { const b = n.getBBox(), t = tr(n); obs.push({ x: b.x + t[0], y: b.y + t[1], w: b.width, h: b.height, el: n, dx: t[0], dy: t[1] }); } };
+      for (let i = 0; i < live.length; i++) for (let j = 0; j < live.length; j++) {
+        if (i === j) continue;
+        const A = boxOf(live[i]), B = boxOf(live[j]);
+        if (!(A.x < B.x && A.x + A.width > B.x && A.y < B.y + B.height && A.y + A.height > B.y)) continue;   // A 在左、右端壓到 B
+        const need = A.x + A.width + EXPR_GAP - B.x;
+        if (need > EXPR_MAX) continue;
+        const skA = new Set(live[i].group), skB = new Set(live[j].group);
+        if (!collide({ x: A.x - need - EXPR_GAP / 2, y: A.y, width: A.width, height: A.height }, skA)) { shift(live[i], -need); moved++; }
+        else if (!collide({ x: B.x + need, y: B.y, width: B.width + EXPR_GAP / 2, height: B.height }, skB)) { shift(live[j], need); moved++; }
+      }
     }
     moved += compactStackedExpressions(items, collide, tr, svg);
     return moved;
@@ -4883,7 +5048,8 @@ function fixGraceSlurs(root){
       const crossStem = Q => { if (!stem) return false; const sx = (stem.l + stem.r) / 2, pts = sample(Q);   // 線段跨過符桿那條直線、交點在符桿中段
         for (let i = 1; i < pts.length; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; if ((x0 - sx) * (x1 - sx) > 0 || x0 === x1) continue;
           const y = y0 + (y1 - y0) * (sx - x0) / (x1 - x0); if (y > stem.t + 2 && y < stem.b - 2) return true; } return false; };
-      if (!hits(sample(P), [G, M], 0.5) && !crossStem(P)) continue;     // 沒碰到別的符頭/主音符桿:照原樣
+      const touchG = sample(P).some(([x, y]) => x > G.l + 1 && x < G.r - 1 && y > G.t + 1 && y < G.b - 1);   // 起點壓在倚音符頭上
+      if (!hits(sample(P), [G, M], 0.5) && !crossStem(P) && !touchG) continue;     // 沒碰到別的符頭/主音符桿/倚音符頭:照原樣
       const S = [(G.l + G.r) / 2, dir > 0 ? G.b + GRACE_SLUR.gap : G.t - GRACE_SLUR.gap];
       const mcy = (M.t + M.b) / 2, mw = M.r - M.l;
       const ends = [[M.l + mw * 0.3, dir > 0 ? M.b + GRACE_SLUR.gap : M.t - GRACE_SLUR.gap], [M.l - GRACE_SLUR.gap, mcy + dir * 1.5]];
@@ -5326,7 +5492,7 @@ async function renderScore(xmlText){
   osmd.EngravingRules.AutoGenerateMultipleRestMeasuresFromRestMeasures = mergeRests;
 
   const transposedXml = transposeSemitones ? transposeMusicXML(xmlText, transposeSemitones) : xmlText;
-  const beamedXml = stemConventionMusicXML(tupletSecondaryBeamsMusicXML(autoBeamMusicXML(drumStemFixMusicXML(tameFarDirectionsMusicXML(hideInvisibleMarksMusicXML(tieTargetsMusicXML(osmdCrashGuardMusicXML(transposedXml))))))));   // 符桿方向要在補完符尾之後算(同一組符尾要一起決定)
+  const beamedXml = stemConventionMusicXML(tupletSecondaryBeamsMusicXML(autoBeamMusicXML(drumStemFixMusicXML(tameFarDirectionsMusicXML(hideInvisibleMarksMusicXML(tieTargetsMusicXML(directionOffsetsMusicXML(tupletTagsMusicXML(osmdCrashGuardMusicXML(transposedXml))))))))));   // 符桿方向要在補完符尾之後算(同一組符尾要一起決定)
   const finalXml = mergeRests ? mergeRestMeasures(beamedXml) : splitRestMeasures(beamedXml);
   await osmd.load(finalXml);
   hideHiddenTempoMarks(osmd);
