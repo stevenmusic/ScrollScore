@@ -17112,7 +17112,7 @@ function exportAutoScoreH(cfg, kind){
   if (srcW > 0 && dur > 0) sc = Math.min(sc, cfg.W * (1 - PLAYLINE_RATIO) / ((isDrumScore ? P.drumAheadSec : P.aheadSec) * srcW / dur));
   sc = Math.max(sc, 7 / unit);
   const panel = !cfg.includeKeyboard ? 0 : currentInstrument() === "drum" ? Math.min(cfg.W * EXPORT_KIT_MAX_W, cfg.H * 0.42, drumKitNaturalH(cfg.W))
-    : computeKeyboardHeight(cfg.W, cfg.H * 0.03, cfg.H * 0.25);
+    : computeKeyboardHeight(cfg.W, cfg.H * 0.03, exportKbMaxH(cfg, cfg.H * 0.25));
   const maxH = cfg.H - panel - cfg.H * 0.16 - exportChannelBand(cfg).h;   // 標題區 + 上下留白 + 頻道名稱那一條
   let h = Math.round(Math.max(120, Math.min(srcH * sc, maxH)));
   // 用實際版面驗算:標題區(minTopY)與面板高度(跟樂譜高度互相影響)算完,樂譜底部不能伸進頻道名稱那一條/面板
@@ -17133,6 +17133,8 @@ function exportAutoScoreH(cfg, kind){
   }
   return h;
 }
+const EXPORT_KB = Object.assign({ landscapeMaxH: 1 }, window.EXPORT_KB_OVERRIDE || {});
+function exportKbMaxH(cfg, cap){ return cfg.W > cfg.H ? Math.min(cap, cfg.H * EXPORT_KB.landscapeMaxH) : cap; }
 const EXPORT_CURSOR_MIN_PAD = 0.6;   // 譜線間距
 // 鼓組面板高度上限(相對畫面寬):直式時以前面板會吃掉半個畫面(957px),樂譜被擠到最上面
 const EXPORT_KIT_MAX_W = 0.72;
@@ -17838,7 +17840,7 @@ function computeExportLayout(cfg){
   const fullAvailableKbH = cfg.includeKeyboard ? Math.max(0, H - margin * 2 - SCORE_H) : 0;
   const kbMaxH = fullAvailableKbH * 0.8;
   const kbH = (cfg.includeKeyboard && currentInstrument() !== "drum")
-    ? computeKeyboardHeight(W, Math.min(kbMaxH, H * 0.03), kbMaxH)
+    ? computeKeyboardHeight(W, Math.min(kbMaxH, H * 0.03), exportKbMaxH(cfg, kbMaxH))
     : Math.min(kbMaxH, W * EXPORT_KIT_MAX_W, drumKitNaturalH(W));
   // 樂器面板永遠貼齊畫面最底部,不會因為靠上/置中/靠下而移動;
   // 靠上/置中/靠下只影響樂譜本身在「扣掉面板後剩餘的空間」裡怎麼擺放
