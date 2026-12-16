@@ -10462,13 +10462,54 @@ function compactPedalCatch(ctx, keyUp){
   }
   return null;
 }
+// Compact：力度相近的兩個鍵，錄音的起音能量仍可能相差很多。只在母帶開啟時
+// 比較同時起音的旋律與伴奏，不改選層、時間或重音。每份已解碼錄音只量一次。
+const compactAttackPower = new WeakMap();
+function compactChordBalance(ev, U){
+  if (ev.notes.length < 2 || !ev.notes.some(n => n.pmel) || !userPianoMasterOn()) return null;
+  let melody = 0;
+  const candidates = [];
+  for (const n of ev.notes) {
+    if (!n.freq || n.drum || n.graces || n.orn || !Number.isFinite(n.pvel)) continue;
+    const art = n.artic !== undefined ? n.artic : ev.artic;
+    if (!n.pmel && (art?.accent || art?.strongAccent || art?.softAccent)) continue;
+    const key = Math.round(freqToMidi(n.freq)), vel = n.pvel;
+    const regs = userPianoMatch(key, vel, !!(ev.pedalOn || n.autoPedal), "attack", null, U);
+    if (regs.length !== 1) continue;
+    const r = regs[0], b = U.buf.get(r.path);
+    if (!b || r.offset) continue;
+    let power = compactAttackPower.get(b);
+    if (power === undefined) {
+      const count = Math.min(b.length, Math.round(0.25 * b.sampleRate));
+      let sum = 0;
+      for (let c = 0; c < b.numberOfChannels; c++) {
+        const x = b.getChannelData(c);
+        for (let i = 0; i < count; i++) sum += x[i] * x[i];
+      }
+      power = sum / Math.max(1, count * b.numberOfChannels);
+      compactAttackPower.set(b, power);
+    }
+    const level = power * (r.amp * sfzVelAmp(r, vel) * userLayerSmooth(r, vel, U)) ** 2;
+    if (n.pmel) melody = Math.max(melody, level);
+    else candidates.push([n, level]);
+  }
+  if (!(melody > 0)) return null;
+  const gains = new Map();
+  for (const [n, level] of candidates) {
+    const excess = 10 * Math.log10(level / melody) - 3;
+    if (excess > 0) gains.set(n, Math.pow(10, -Math.min(2, excess * 0.5) / 20));
+  }
+  return gains;
+}
 function scheduleEventNotes(ev, t, base, calib, isGuitar, live, st){
   const now = live ? audioCtx.currentTime : 0;
   const chordAnchors = {};
   const harmonyEndSec = ev.harmonyEndWhole != null ? base + posToSec(ev.harmonyEndWhole, calib) + (ev.pedalChange && !isGuitar ? PEDAL_CHANGE.lag : 0) : null;
   const tech = (isGuitar && ev.guitarTech) ? Object.assign({}, ev.guitarTech, { vibrato: ev.vibrato }) : (isGuitar && ev.vibrato ? { vibrato: true } : null);
   const mando = isGuitar && currentInstrument() === "mandolin";
-  const catchPedal = !isGuitar && pedalRanges.length && userPianoActive() && USER_PIANO.raw && isCompactPiano(userPiano);
+  const compact = !isGuitar && userPianoActive() && USER_PIANO.raw && isCompactPiano(userPiano);
+  const catchPedal = compact && pedalRanges.length;
+  const balance = compact ? compactChordBalance(ev, userPiano) : null;
   for (const n of ev.notes) {
     try {
       const rollT = computeArpNoteOffsetSec(ev, n, t, calib);
@@ -10499,8 +10540,9 @@ function scheduleEventNotes(ev, t, base, calib, isGuitar, live, st){
         const art0 = n.artic !== undefined ? n.artic : ev.artic;
         const fin = !isGuitar && FINAL_RING.sec > 0 && ev.tWhole + holdW >= totalWhole - 1e-6 && !(art0 && (art0.staccato || art0.staccatissimo || art0.spiccato));
         const src = ev.srcT ?? ev.tWhole;
-        const note = catchPedal && !fin && !ev.autoPedal
-          ? { ...n, _pedCtx: { src, pos: ev.tWhole, end: src + n.durWhole, base, calib } } : n;
+        const pedCtx = catchPedal && !fin && !ev.autoPedal ? { src, pos: ev.tWhole, end: src + n.durWhole, base, calib } : null;
+        const chordGain = balance?.get(n);
+        const note = pedCtx || chordGain ? { ...n, _pedCtx: pedCtx, _chordGain: chordGain } : n;
         scheduleNote(n.freq, Math.max(now, base + t + rollT + ((isGuitar ? n.gdt : n.pdt) || 0)), durSec, ev.legato, fin || ev.pedalOn, chordAnchors, fin ? base + posToSec(totalWhole, calib) + FINAL_RING.sec : noteHarmonyEndSec, n.artic !== undefined ? n.artic : ev.artic, noteTech, n.staff, isGuitar ? n.gvel : n.pvel, note); }
     } catch (e) {
       st.errCount++; st.lastErr = e;
@@ -13843,7 +13885,7 @@ function playPianoNote(freq, when, dur, legato, pedal, harmonyEndSec, artic, vel
   if (user) {
     const caught = !short && gn?._pedCtx ? compactPedalCatch(gn._pedCtx, keyUp) : null;
     return userPianoVoice(m, tm, when, vel, keyUp, caught ? caught.until : damperAt, !pedal && !noDamper && damperAt > keyUp + 0.02, !!(pedal || autoPedal), rv,
-      { crisp: !!short, pedChange: caught ? caught.change : !!(gn && gn._pedChange), caught: !!caught });
+      { crisp: !!short, pedChange: caught ? caught.change : !!(gn && gn._pedChange), caught: !!caught, chordGain: gn?._chordGain });
   }
   const tau = noDamper ? 3.0 : pianoDamperTau(m) * (1 + V.damper * rv.n());   // 制音器落下的快慢每次也略有不同   // 沒有制音器的高音:放開也繼續自然衰減(原廠 ampeg_release=3)
   const bufEnd = when + s.buf.duration / rate;
@@ -14721,7 +14763,7 @@ function userPianoVoice(m, tm, when, vel, keyUp, damperAt, halfPedal, pedalDown,
       env.gain.setValueAtTime(1, when); env.gain.setValueAtTime(1, t0); env.gain.exponentialRampToValueAtTime(Math.max(1e-4, r0.sustain), t0 + r0.decay); } }
   // 原廠模式:整體只乘一個固定倍數(C4 力度 100 對齊內建鋼琴的音量,不改音色);沒踩踏板的音照譜上長度放開,不做和聲延長/半踏板
   if (raw && !pedalDown && !opt.caught) { damperAt = keyUp; halfPedal = false; }
-  const gain = raw ? U.gain : userGainFor(vel, vq);
+  const gain = raw ? U.gain * (opt.chordGain ?? 1) : userGainFor(vel, vq);
   // 每一下都不一樣(USER_PIANO.vary,使用者 2026-11:「觸鍵太像機器人了…或許你可以去研究 rotation」):
   // The Experience 系列的 .sfz 沒有輪替錄音(沒有 seq_length / lorand),同一個鍵同樣力度每下都是同一段錄音。
   // .sfz 本身沒有輪替時才加(有就照原廠):音高 ±cents、音量 ±db(常態分布的標準差)、起音位置 0~off 秒,換層漸層的比例 ±xfadeJitter;
