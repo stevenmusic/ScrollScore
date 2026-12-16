@@ -14279,12 +14279,54 @@ function sfzVelAmp(r, vel){
   for (let i = 1; i < c.length; i++) if (v <= c[i][0]) { const [a, ga] = c[i - 1], [b, gb] = c[i]; return b > a ? ga + (gb - ga) * (v - a) / (b - a) : gb; }
   return c[c.length - 1][1];
 }
+// 300 Grand Compact：PU / PD 各自的力度上限和相鄰層增量(dB)。
+// 每列以 MIDI 24、36…108 為中心，取 ±9 鍵前一秒 RMS 層差的中位數，跨八度內插。
+// 只改層內斜率，保留各層中心的原始音量和 ±3 dB 上限。
+const compactVelocity = [
+  { hi: [11,22,32,43,53,64,74,85,95,106,116,127], steps: [
+    [3.4,2.9,3.1,2.3,1.7,2,1.7,1.5,2.1,3.3,0.3],
+    [3.5,3.3,3.1,2.5,1.9,1.8,1.8,1.5,2,2.9,0.4],
+    [4.3,3.8,3.1,2.8,2,1.8,1.8,1.5,1.8,3.1,1.8],
+    [4.9,3.9,3.3,3,2,2.1,2.2,1.8,2,3.5,1.9],
+    [5.6,4.7,4.3,3.5,2.7,2.4,2.5,2.4,2.5,3.5,1.5],
+    [4.1,5.6,5.7,4.1,3.5,3.5,3.7,2.9,3,2.9,1.4],
+    [2,4.1,4.4,4.6,4.4,4.1,3.7,3.1,3.6,2.7,0.7],
+    [1.9,2.4,2.9,2.8,3.2,3.6,3.5,3.6,3.7,2.7,0.8]
+  ] },
+  { hi: [10,21,31,42,52,63,74,84,95,105,116,127], steps: [
+    [1.7,2.1,2.4,2.3,1.4,1.8,2,1.9,2.1,4.3,0.5],
+    [1.9,2.1,2.6,2.4,1.5,1.8,2,1.8,2.1,3.5,0.7],
+    [2.3,2.6,2.9,2.5,1.7,1.8,1.9,1.8,1.9,3.3,2.3],
+    [2.6,2.7,2.6,2.7,2,1.9,2.1,1.8,2.1,3.5,2.2],
+    [2.8,3.2,3.4,3.6,2.4,2.2,2.1,2.2,2.4,3.9,2],
+    [3.3,4.1,4.7,4.4,3.1,3.1,2.7,3,2.8,3.5,1.8],
+    [2.6,4.4,5,4.5,4.3,4.1,3.8,3.2,3.8,2.5,0.7],
+    [1.2,3.3,3.9,3.5,3.5,3.8,3.7,3.4,4.1,2.8,0.7]
+  ] }
+];
+function compactLayerGain(r, vel){
+  if (r.onCC || r.lokey !== r.hikey || r.lokey < 21 || r.lokey > 108) return null;
+  const { hi, steps } = compactVelocity[r.locc64 >= 64 ? 1 : 0];
+  const i = hi.indexOf(r.hivel);
+  if (i < 0 || r.lovel !== (i ? hi[i - 1] + 1 : 2)) return null;
+  const center = j => ((j ? hi[j - 1] + 1 : 2) + hi[j]) / 2;
+  const delta = vel - center(i);
+  const j = Math.max(0, Math.min(hi.length - 2, delta < 0 ? i - 1 : i));
+  const oct = Math.max(0, (r.lokey - 24) / 12), a = Math.floor(oct);
+  const step = steps[a][j] + (steps[Math.ceil(oct)][j] - steps[a][j]) * (oct - a);
+  const db = delta * step / (center(j + 1) - center(j));
+  return Math.pow(10, Math.max(-3, Math.min(3, db)) / 20);
+}
 /* 層內音量平滑(USER_PIANO.layerSmooth,2026-11 使用者:「左手比右手小聲有加上去嗎?所有通用規則都要加上」):
    amp_veltrack=0(照錄音原本大小,300 Grand)的音源,力度只決定用哪一層,同一層裡音量完全一樣 → 演奏規則裡幾個力度的差(左右手平衡、重音、漸強、
    每一下的觸鍵變化)常常落在同一層、聽不出來。照 C4 各層實際量到的響度(U.layerLoud,在各層中間的力度)線性內插,
    這個力度的音量 ÷ 這一層的音量 = 倍數(最多 ±3dB);音色照樣用原本那層的錄音,只是音量跟著力度連續變。有 amp_velcurve / amp_veltrack 的音源不動 */
 function userLayerSmooth(r, vel, U = userPiano){
   if (!USER_PIANO.layerSmooth || !U || r.trig !== "attack" || r.velcurve || r.veltrack > 0.05 || !U.layerLoud) return 1;
+  if (/300[ _-]?grand[ _-]?compact\.sfz$/i.test(U.sfzName || "")) {
+    const gain = compactLayerGain(r, vel);
+    if (gain != null) return gain;
+  }
   const vm = userPianoVelMap(U), pts = [];
   U.layerLoud.forEach((e, i) => { if (e && e.rms > 0) pts.push([e.v, 20 * Math.log10(e.rms)]); });
   if (pts.length < 3) return 1;
