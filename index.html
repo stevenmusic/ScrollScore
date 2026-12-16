@@ -13933,6 +13933,13 @@ const USER_PIANO_MASTER = Object.assign({ on: true, micDb: -6, inDb: -0.3,
   light: /300[ _-]?grand/i, lightTrimDb: 0.5, lightComp: false, lightThr: -18, lightKnee: 10, lightRatio: 3, lightAtk: 0.03, lightRel: 0.3, lightMakeupDb: 0,
   lightLowF: 140, lightLowDb: 0, lightMudF: 350, lightMudDb: 0, lightMudQ: 1, lightWide: 1.7, lightWideLo: 250, lightWideHi: 2500,
   lightEq: [["lowshelf", 100, -2], ["peaking", 500, -2.5, 1], ["peaking", 1000, 2, 1.4], ["peaking", 2500, -1.5, 1]] }, window.USER_PIANO_MASTER_OVERRIDE || {});
+// Compact：保留低頻架與高頻抑制，減少 500 Hz 削減、1 kHz 提升及對齊後的加寬。
+// 和其他 300 Grand 共用原本的母帶開關及測試覆寫。
+const COMPACT_MASTER = Object.assign({
+  lightWide: 1.5,
+  lightEq: [["lowshelf", 100, -2], ["peaking", 500, -1.8, 1], ["peaking", 1000, 1.2, 1.4], ["peaking", 2500, -1.5, 1]]
+}, window.USER_PIANO_MASTER_OVERRIDE || {});
+function isCompactPiano(U){ return !!U && /300[ _-]?grand[ _-]?compact\.sfz$/i.test(U.sfzName || ""); }
 function userPianoLightMaster(U = userPiano){ const L = USER_PIANO_MASTER.light; return !!(L && U && L.test(String(U.sfzName || U.name || ""))); }
 function userPianoMasterOn(){
   if (!USER_PIANO_MASTER.on) return false;
@@ -14323,7 +14330,7 @@ function compactLayerGain(r, vel){
    這個力度的音量 ÷ 這一層的音量 = 倍數(最多 ±3dB);音色照樣用原本那層的錄音,只是音量跟著力度連續變。有 amp_velcurve / amp_veltrack 的音源不動 */
 function userLayerSmooth(r, vel, U = userPiano){
   if (!USER_PIANO.layerSmooth || !U || r.trig !== "attack" || r.velcurve || r.veltrack > 0.05 || !U.layerLoud) return 1;
-  if (/300[ _-]?grand[ _-]?compact\.sfz$/i.test(U.sfzName || "")) {
+  if (isCompactPiano(U)) {
     const gain = compactLayerGain(r, vel);
     if (gain != null) return gain;
   }
@@ -14355,7 +14362,8 @@ function getUserPianoBus(){
   const on = userPianoMasterOn();   // 母帶處理(USER_PIANO_MASTER):開 = 走內建鋼琴同一條母帶(masterGain → PIANO_MASTER → loudnessComp → …);關 = 直接進 masterBus
   const light = on && userPianoLightMaster();
   // 加寬只在「左右對齊」開著時用:原始(沒對齊)的 300 Grand 中頻左右本來就相反,再加寬會更空
-  const wide = light && userPianoAlignAmt() > 0 ? (USER_PIANO_MASTER.lightWide || 1) : 1;
+  const profile = light && isCompactPiano(userPiano) ? COMPACT_MASTER : USER_PIANO_MASTER;
+  const wide = light && userPianoAlignAmt() > 0 ? (profile.lightWide || 1) : 1;
   if (userPiano.bus && userPiano.busCtx === audioCtx && userPiano.busOn === on && userPiano.busLight === light && userPiano.busWide === wide && userPiano.busSpace === (userPianoSpace() > 0)) { if (userPiano.space) userPianoSpaceApply(); return userPiano.bus; }
   const g = audioCtx.createGain();
   // 整個音源都寫同一個 pan(300 Grand 在 global 寫 pan=16)時只在這裡擺一次,不要每個錄音各一個 StereoPanner(很吃 CPU;結果一樣,都是線性的)
@@ -14372,7 +14380,7 @@ function getUserPianoBus(){
       x.connect(c); x = c;
     }
     const bq = (type, f, gain, q) => { const b = audioCtx.createBiquadFilter(); b.type = type; b.frequency.value = f; if (gain !== undefined) b.gain.value = gain; if (q !== undefined) b.Q.value = q; return b; };
-    for (const [type, fq, gain, q] of (M.lightEq || [])) { const b = bq(type, fq, gain, q); x.connect(b); x = b; }   // 第三版 D
+    for (const [type, fq, gain, q] of (profile.lightEq || [])) { const b = bq(type, fq, gain, q); x.connect(b); x = b; }   // 第三版 D
     if (M.lightLowDb) { const b = bq("lowshelf", M.lightLowF, M.lightLowDb); x.connect(b); x = b; }
     if (M.lightMudDb) { const b = bq("peaking", M.lightMudF, M.lightMudDb, M.lightMudQ); x.connect(b); x = b; }
     if (wide !== 1) {   // L += k·BP(S)、R −= k·BP(S),S = (L−R)/2:左+右完全不變
