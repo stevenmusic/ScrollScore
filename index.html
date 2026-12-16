@@ -14621,6 +14621,25 @@ function userPianoPlayRegions(regs, when, vel, gainMul, tm, dest, vr, shift = 0)
   }
   return { srcs, bufEnd };
 }
+// Compact 的制音器錄音 note_polyphony=1。同鍵連彈、同一刻落下制音器時，
+// 用最近一次觸鍵的衰減量，只算一份和弦音量。保留琴音、release_key 與 sw_down。
+function compactDamperOutput(v, t, node, sources){
+  const frame = Math.round(t * audioCtx.sampleRate);
+  let bus;
+  for (const old of pianoVoices) {
+    const d = old.compactDamper;
+    if (!d || old.c !== v.c || d.frame !== frame || d.ctx !== audioCtx) continue;
+    bus = d.bus;
+    d.node.disconnect();
+    for (const s of d.sources) try { s.stop(t); } catch (e) {}
+    old.n -= d.sources.length;
+    old.compactDamper = null;
+    break;
+  }
+  if (!bus) bus = userRelClusterNode(t);
+  v.compactDamper = { frame, ctx: audioCtx, node, sources, bus };
+  return bus;
+}
 /* 由 playPianoNote 呼叫:放鍵/制音器時間照內建鋼琴算好的(keyUp、damperAt、半踏板),聲音全部來自使用者的音源 */
 function userPianoVoice(m, tm, when, vel, keyUp, damperAt, halfPedal, pedalDown, rv, opt = {}){
   const U = userPiano, vq = userVelFor(vel);   // vq:對應到這套音源的力度(選層、濾波、原廠力度曲線);音量照原本的力度(userGainFor)
@@ -14753,7 +14772,11 @@ function userPianoVoice(m, tm, when, vel, keyUp, damperAt, halfPedal, pedalDown,
     if (!(relAt < bufEnd - 0.02) || !rr.length) continue;
     const held = relAt - when;
     {
-      const rg = audioCtx.createGain(); rg.connect(userRelClusterNode(relAt));
+      const rg = audioCtx.createGain();
+      const singleDamper = raw && isCompactPiano(U) && rr.length === 1 && rr[0].notePoly === 1 &&
+        !rr[0].relKey && rr[0].susCC === 64 && /_cfx_rel_/i.test(rr[0].path) && !(keyTime && ped && ped.crisp);
+      const firstSource = relSrcs.length;
+      if (!singleDamper) rg.connect(userRelClusterNode(relAt));
       // 斷音的放鍵聲(USER_PIANO_STACC,2026-11 使用者:S6 第 44 小節斷奏「不俐落、像 portato」,內建鋼琴沒問題):
       // S6 這類音源每次放鍵都放一段「制音器落下」錄音(trigger=release,有音高、帶著琴弦被壓住前的尾音,沒有 rt_decay、播完整段),
       // 琴音本身已經照制音器收掉,這段錄音還在響 → 斷音聽起來拖長。斷音(沒踩踏板)時放鍵聲只留開頭 hold 秒,之後照制音器速度收
@@ -14776,6 +14799,9 @@ function userPianoVoice(m, tm, when, vel, keyUp, damperAt, halfPedal, pedalDown,
       else {
         const relBase = userGainFor(100, userVelFor(100));
         for (const [dec, list] of groups) for (const r of list) add(userPianoPlayRegions([r], damperAt, vq, relBase * sfzVelGain(r.veltrack, vq) / sfzVelGain(r.veltrack, userVelFor(100)) * Math.pow(10, -dec * held / 20), tm, rg));
+      }
+      if (singleDamper && relSrcs.length > firstSource) {
+        rg.connect(compactDamperOutput(v, relAt, rg, relSrcs.slice(firstSource)));
       }
       v.rel.push(rg);
     }
