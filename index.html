@@ -14296,11 +14296,11 @@ function userLayerSmooth(r, vel, U = userPiano){
 }
 function sfzCtlCC(ctl, n){ const v = ctl["set_cc" + n] ?? (ctl["set_hdcc" + n] !== undefined ? parseFloat(ctl["set_hdcc" + n]) * 127 : undefined); const x = parseFloat(String(v ?? "0").trim()); return isFinite(x) ? Math.max(0, Math.min(127, x)) : 0; }
 function sfzVelGain(t, vel){ const v = Math.max(1, Math.min(127, vel)) / 127; return (1 - t) + t * v * v; }
+function userPianoCCMatch(r, U){ for (const n in r.cc) { const x = U.ccDefault[n] || 0; if (x < r.cc[n][0] || x > r.cc[n][1]) return false; } return true; }   // 其他 CC(柔音踏板 cc67 等)照 set_ccN,沒寫就是 0
 /* 這個音(key、力度、踏板)會用到的區域;pick = 真的要彈時才依 seq / rand 選一個 */
 function userPianoMatch(m, vel, pedalDown, trig, pick, U = userPiano){
   const cc = pedalDown ? 127 : 0, v = Math.max(1, Math.min(127, Math.round(vel)));
-  const ccOk = r => { for (const n in r.cc) { const x = U.ccDefault[n] || 0; if (x < r.cc[n][0] || x > r.cc[n][1]) return false; } return true; };   // 其他 CC(柔音踏板 cc67 等)照 set_ccN,沒寫就是 0
-  let out = (U.byKey[m] || []).filter(r => r.trig === trig && v >= r.lovel && v <= r.hivel && cc >= r.locc64 && cc <= r.hicc64 && ccOk(r) && (U.ks == null || r.swLast == null || r.swLast === U.ks));
+  let out = (U.byKey[m] || []).filter(r => r.trig === trig && v >= r.lovel && v <= r.hivel && cc >= r.locc64 && cc <= r.hicc64 && userPianoCCMatch(r, U) && (U.ks == null || r.swLast == null || r.swLast === U.ks));
   if (pick) {
     // pick 可以是亂數函式(真的要彈:輪替往前一格),或 {n, rnd}(換層漸層的另一層:用同一個輪替位置,不再往前)
     const sel = typeof pick === "function" ? { n: (U.seq[m + trig] = (U.seq[m + trig] || 0) + 1), rnd: pick() } : pick;
@@ -14528,7 +14528,9 @@ function userPianoPlayRegions(regs, when, vel, gainMul, tm, dest, vr, shift = 0)
     }
     if (r.pan && r.pan !== (userPiano && userPiano.commonPan)) { const p = audioCtx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, r.pan)); node.connect(p); node = p; }
     node.connect(g); g.connect(typeof dest === "function" ? dest(r) : dest);
-    const off = Math.min(b.duration, r.offset / b.sampleRate + (vr ? vr.off : 0));
+    // SFZ offset 是原始音檔的取樣數。decodeAudioData 會轉成播放裝置的取樣率。
+    const sourceRate = r.offset && userPiano.info?.get(r.path)?.sourceRate;
+    const off = Math.min(b.duration, r.offset / (sourceRate || b.sampleRate) + (vr ? vr.off : 0));
     // shift(換層漸層對齊):正 = 跳過開頭、負 = 晚一點開始
     let st = when, o2 = off; if (shift > 0) o2 = Math.min(b.duration, off + shift * rate); else if (shift < 0) st = when - shift;
     src.start(st, o2); scheduled.push(src); srcs.push(src); if (r.polyG && r.polyL > 0) src.__pg = r.polyG, src.__pl = r.polyL, src.__g = g;
@@ -14798,7 +14800,8 @@ function userPianoEnv(r, out, when, keyUp, damperAt, pedAtUp, U, ped){
 /* 踏板機械聲:音源有 on_locc64 區域(踩下 = 127、放開 = 0 落在範圍內)才放,沒有就不放(不用 Salamander 的) */
 function userPianoPedalRegions(down, U = userPiano){
   const cc = down ? 127 : 0;
-  return U.regions.filter(r => r.onCC && !r.onOther && cc >= r.onCC[0] && cc <= r.onCC[1]);
+  return U.regions.filter(r => r.onCC && !r.onOther && cc >= r.onCC[0] && cc <= r.onCC[1] &&
+    cc >= r.locc64 && cc <= r.hicc64 && userPianoCCMatch(r, U));
 }
 /* 踏板聲音量(USER_PIANO_PEDAL_VOL,使用者 2026-12:300 Grand「換踏板的聲音太大聲,用手機聽很明顯」「不要再加滑桿」):
    固定 def(%,振幅 × def/100)。量使用者 300 Grand 原廠音量的匯出(〈我以為我們會結婚〉112 次換踏板):
@@ -14889,10 +14892,10 @@ async function userFileInfo(U, paths){
     try {
       if (/\.wav$/i.test(f.name) && f.slice) {
         const h = new DataView(await f.slice(0, 4096).arrayBuffer());
-        let o = 12, ch = 2, rate = 44100, bits = 16;
+        let o = 12, ch = 2, rate = 0, bits = 16;
         while (o + 8 <= h.byteLength) { const id = String.fromCharCode(h.getUint8(o), h.getUint8(o + 1), h.getUint8(o + 2), h.getUint8(o + 3)), len = h.getUint32(o + 4, true);
           if (id === "fmt ") { ch = h.getUint16(o + 10, true); rate = h.getUint32(o + 12, true); bits = h.getUint16(o + 22, true); break; } o += 8 + len + (len & 1); }
-        const sec = f.size / (rate * ch * bits / 8); inf = { bytesPerSec: sr * ch * 4, full: sec };
+        if (rate > 0) { const sec = f.size / (rate * ch * bits / 8); inf = { bytesPerSec: sr * ch * 4, full: sec, sourceRate: rate }; }
       } else if (/\.flac$/i.test(f.name) && f.slice) {
         // FLAC 讀 STREAMINFO 算解碼後真正的長度(2026-11,使用者用 300 Grand:「記憶體快塞爆了」):以前用「檔案大小 × 3」估,
         // 鋼琴錄音的長尾巴很安靜、FLAC 壓得很小(常 5~10 倍),解碼後實際大好幾倍,記憶體上限等於沒作用
@@ -14900,7 +14903,7 @@ async function userFileInfo(U, paths){
         if (h[0] === 0x66 && h[1] === 0x4c && h[2] === 0x61 && h[3] === 0x43 && (h[4] & 0x7f) === 0) {
           const rate = (h[18] << 12) | (h[19] << 4) | (h[20] >> 4), ch = ((h[20] >> 1) & 7) + 1;
           const tot = (h[21] & 0x0f) * 4294967296 + (((h[22] << 24) | (h[23] << 16) | (h[24] << 8) | h[25]) >>> 0);
-          if (rate > 0 && tot > 0) inf = { bytesPerSec: sr * ch * 4, full: tot / rate };
+          if (rate > 0 && tot > 0) inf = { bytesPerSec: sr * ch * 4, full: tot / rate, sourceRate: rate };
         }
       }
     } catch (e) {}
