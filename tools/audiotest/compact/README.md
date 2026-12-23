@@ -8,3 +8,11 @@
 - `python3 fit_keys.py keys.tsv`(要 numpy):從 `keys.tsv` 算出 index.html `compactKeys` 的表,印在最後。`keys.tsv` 一定要用沒加 `--fix` 的。
 - `node ab.mjs <音源資料夾> <輸出資料夾> <版本,版本…> [樂譜] [--sec N] [--space N]`:用不同 git 版本彈同一份樂譜(預設 `ballad.musicxml`),列出響度、各八度、左右差、跟前一版的差。
 - `gen_ballad.py`:產生測試譜(自己寫的,沒有版權問題)。
+
+## 第二輪:換層與放鍵聲
+- `node layers.mjs <輸出資料夾>`:讀 `samples-fix.tsv`,每個鍵換力度層時音量/亮度跳多少(實際層差 − `compactVelocity` 的表),寫 `layers.tsv`
+- `node releases.mjs <音源資料夾> <輸出資料夾>`:制音器聲、機械聲比琴音大多少、拖多長、哪些鍵突出,寫 `releases.tsv`
+- `boot.mjs`:共用的頁面載入。都只寫數字,不存聲音
+- `node export.mjs <輸出資料夾> > export.txt`:把 `layers.tsv`、`releases.tsv` 縮成幾行數字
+- `python3 fit_layers.py export.txt`(要 numpy):算出 index.html 的 `compactLayerFix`(每鍵每層)、`compactDamperFix`(制音器聲),並列出修正前後的差
+- `node export_tone.mjs <輸出資料夾>`:每個鍵的亮度、左右差、響度(12 層中位),看中頻與寬度哪些鍵突出
