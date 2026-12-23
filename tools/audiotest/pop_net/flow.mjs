@@ -39,8 +39,8 @@ export function flowTempo(M,q,p,vel,bpm,bpb=4,S=16,blend=.8,tau=1,seed=1){
   const sm=(a,w)=>Array.from(a,(_,t)=>{let s=0;for(let i=t-w;i<=t+w;i++)s+=a[fClip(i,0,n-1)];return s/(2*w+1)}),loc=a=>{const x=sm(a,1),l=sm(x,8);return x.map((v,t)=>v-l[t])},cor=(a,b)=>{const u=fStd(a),v=fStd(b);return u.reduce((s,x,i)=>s+x*v[i],0)/n},lm=loc(mean),mm=fMed(mean);
   let best=Y[0],bc=-2;for(const y of Y){const c=cor(loc(y),lm);if(c>bc){bc=c;best=y}}const by=fMed(best);
   return{firstBeat:b0,start:b0+s0,len,nb,y:Array.from(best,(v,t)=>mean[t]-mm+blend*(v-by-(mean[t]-mm))),mean,raw:Y}}
-// 每個起音(同時間的音算一個)的早晚(秒,正 = 晚)
-export function flowOnsets(M,q,p,vel,bpm,T,barLen=48,level=0,tau=1,seed=1){
+// 每個起音(同時間的音算一個)的早晚(秒,正 = 晚)。grid 1 = 記憶裡也加上轉譜的 32ms 格子誤差(訓練時的樣子);0 = 不加,比較像真人
+export function flowOnsets(M,q,p,vel,bpm,T,barLen=48,level=0,tau=1,seed=1,grid=0){
   q=Array.from(q,Math.round);const z=fStd(vel),n=q.length,st=[],per=60/bpm,A=M.J.onset,nets=M.onset;for(let i=0;i<n;i++)if(!i||q[i]!==q[i-1])st.push(i);const G=st.length,b0=T.firstBeat,u=st.map(i=>q[i]-b0*12);st.push(n);
   const g=u.map((_,k)=>{const a=st[k],e=st[k+1],P=p.slice(a,e);let ht=a;for(let i=a;i<e;i++)if(p[i]>p[ht])ht=i;return{top:Math.max(...P),bot:Math.min(...P),n:e-a,nl:P.filter(x=>x<60).length,vm:z.slice(a,e).reduce((s,x)=>s+x,0)/(e-a),vt:z[ht],set:new Set(P.map(x=>x%12+(x<60?12:0)))}});
   const nb=T.nb,cnt=new Array(nb).fill(0),bt=u.map(a=>Math.min(Math.floor(a/12),nb-1)),mp=new Map(u.map((a,k)=>[a,k])),prev=[],next=[];bt.forEach(b=>cnt[b]++);
@@ -54,9 +54,9 @@ export function flowOnsets(M,q,p,vel,bpm,T,barLen=48,level=0,tau=1,seed=1){
   // 同一個位置、最像的前面那一小節:上次在這裡是早還是晚
   const bars=new Map();u.forEach((a,k)=>{const ab=a+b0*12,b=Math.floor(ab/barLen);if(!bars.has(b))bars.set(b,new Map());bars.get(b).set(fMod(ab,barLen),k)});const ks=[...bars.keys()].sort((a,b)=>a-b),m=new Int32Array(G).fill(-1),sim=new Float32Array(G);
   ks.forEach((b,j)=>{const A1=bars.get(b);let bs=0,bh=null;for(let h=0;h<j;h++){const B1=bars.get(ks[h]);let c=0,r=0;for(const[s,k]of A1)if(B1.has(s)){r++;if(g[B1.get(s)].top===g[k].top)c++}const w=A1.size+B1.size,v=c/Math.max(1,w-c)+.5*r/Math.max(1,w-r);if(v>=bs){bs=v;bh=B1}}if(bh&&bs>.3)for(const[s,k]of A1)if(bh.has(s)){m[k]=bh.get(s);sim[k]=bs/1.5}});
-  const E=nets.map(N=>fEncode(N,X,A.dil)),rnd=mulberry32(seed+77),Q=1.6,hs=new Float64Array(G),out=new Float64Array(G),sl=new Map(),h=nets.map(N=>new Float32Array(N.bh.length/3));let v=1.5;
+  const E=nets.map(N=>fEncode(N,X,A.dil)),rnd=mulberry32(seed+77),Q=1.6*grid,hs=new Float64Array(G),out=new Float64Array(G),sl=new Map(),h=nets.map(N=>new Float32Array(N.bh.length/3));let v=1.5;
   for(let t=0;t<G;t++){const H=new Array(10).fill(0),j=m[t],s=fMod(u[t]+b0*12,barLen),e=sl.get(s)||[0,0];sl.set(s,e);for(let k=0;k<4;k++)if(t>k)H[k]=hs[t-1-k];if(j>=0){H[4]=hs[j];if(j)H[5]=hs[j-1]}H[6]=sim[t];H[7]=e[0]/(e[1]+3);H[8]=Math.log1p(e[1])/3;H[9]=v-1.5;
     const o=[];let mu=0;nets.forEach((N,a)=>{const r=fStep(N,[...E[a].h[t],...H],h[a]),K=r.length/3;for(let k=0;k<K;k++){const w=r[k]/nets.length;o.push([w,r[K+k],fSoft(r[2*K+k]-1.2+2*k/(K-1))+.05]);mu+=w*r[K+k]}});
-    const c=o[fPick(o,0,0,rnd())],U=.02+.96*rnd(),x=fClip(mu+tau*(c[1]+c[2]*Math.log(U/(1-U))-mu),-9,9);out[t]=x*.01;hs[t]=x+(tau>0?Q*(rnd()+rnd())*2-2*Q:0);e[0]+=hs[t];e[1]++;v+=.02*(Math.abs(hs[t])-v)}
+    const c=o[fPick(o,0,0,rnd())],U=.02+.96*rnd(),x=fClip(mu+tau*(c[1]+c[2]*Math.log(U/(1-U))-mu),-9,9);out[t]=x*.01;hs[t]=x+(Q>0?Q*(rnd()+rnd())*2-2*Q:0);e[0]+=hs[t];e[1]++;v+=.02*(Math.abs(hs[t])-v)}
   return{start:st.slice(0,G),dt:out,X,m,sim}}
 export function loadFlow(J){return{J,tempo:loadTiming({nets:J.tempo.nets}).nets,onset:loadTiming({nets:J.onset.nets}).nets}}
