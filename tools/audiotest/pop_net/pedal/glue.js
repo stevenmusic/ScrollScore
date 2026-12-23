@@ -5,7 +5,7 @@
    用 Pop1K7 的真人翻彈訓練(CC BY 4.0;它的音長 = 弦真正停下來的時間,一次收掉一大片 = 踏板放開)。
    新和弦先響、舊和弦晚 PEDAL_CHANGE.lag 秒才收(真人中位數 0.044 秒)。斷音照寫的短。用原調音高與譜上速度,移調、改速度滑桿不會變。
    目前預設關閉,網址加 ?nn=1 才用;程式裡用 window.NN_PEDAL_OVERRIDE({ on:true }) */
-const NN_PEDAL = Object.assign({ on: false, th: 0.4, bassTh: 0.2, maxWhole: 4, minNotes: 24 }, window.NN_PEDAL_OVERRIDE || {});
+const NN_PEDAL = Object.assign({ on: false, th: 0.35, bassTh: 0.2, maxWhole: 4, minNotes: 24 }, window.NN_PEDAL_OVERRIDE || {});
 try { const q = new URLSearchParams(location.search).get("nn"); if (q === "0") NN_PEDAL.on = false; else if (q === "1") NN_PEDAL.on = true; } catch (e) {}
 let nnPedalModel = null;
 // 整首的踏板範圍(記譜位置,全音符);不適用時回傳 null(照以前的規則)
