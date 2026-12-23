@@ -8737,26 +8737,32 @@ function popRecoverGently(mult, wf){
 /* 每個樂句一條平滑的快慢線(POP_LINE,使用者 2026-12-24 盲聽:「拍子快慢現在聽起來像是隨機的,而不是線性」;只用在非古典;演奏網路開著或網址有 ?line=1 才用,網站預設等使用者決定):
    量到的原因:① 每半小節的快慢一半以上在來回反向 ② 每個音再各自早晚約 10ms(兩手漂移、律動感、逐音早晚),疊起來相鄰兩拍的變化約 70% 反向,跟亂數一樣。
    現在:樂句 = 段落裡每 bars 4 小節(剩 1 小節併進前一句;一小節不到 minBarSec 秒時 8 小節),樂句開頭 → peak 0.6 處慢慢推進、之後慢慢收回,
-   中間餘弦內插,一句只轉一次方向。每一句多快多慢仍照模型(網路或規則)在那附近 ±1 小節的平均(離中位數最多 dev),再加固定的弧度 arc(樂句交界慢 arc、最前面快 arc,段落交界 × section);
+   中間餘弦內插,一句只轉一次方向。每一句多快多慢仍照模型(網路或規則)在那附近 ±1 小節的平均(離中位數最多 dev),再加弧度 arc(樂句交界慢 arc × weak~1〔看旋律停多久〕、最前面快 arc,段落交界 × section,短樂句照長度縮);
+   2026-12-24 arc 1.6% → 4%(使用者:「原本不是本來就沒什麼快慢嗎?」量 76 首:一句裡最快和最慢 舊預設只差約 1%、1.6% 時約 2~3%,都接近聽不出來;現在慢歌約 7%、中速約 6%、快歌約 3%,相當於真人裡彈得比較自由的四分之一);
    弧度照 popTempoScale 縮(快歌比較穩),整首平均 = 原速。譜上 rit./延長記號/a tempo、曲尾漸慢在這之後照舊。
    popOnLine:旋律(每隻手最高音)準準在線上,另一隻手固定晚 lead 秒,同一手和弦裡的先後照舊(最多差 spread 秒);快速單音音型的手不動。兩手漂移、律動感、拍內鬆緊不用 */
-const POP_LINE = Object.assign({ on: /[?&]line=1/.test(location.search), bars: 4, minBarSec: 1.2, peak: 0.6, arc: 0.016, section: 1.4, smooth: 1, dev: 0.04, lead: 0.006, spread: 0.02 }, window.POP_LINE_OVERRIDE || {});
+const POP_LINE = Object.assign({ on: /[?&]line=1/.test(location.search), bars: 4, minBarSec: 1.2, peak: 0.6, arc: 0.04, section: 1.4, weak: 0.5, restBeats: [1, 2.5], smooth: 1, dev: 0.04, lead: 0.006, spread: 0.02 }, window.POP_LINE_OVERRIDE || {});
 function popLineOn(){ return POP_LINE.on || NN_PERF.on; }   // 演奏網路開著就用;網站預設還沒換(要先給使用者決定),網址加 ?line=1 可以先試
 function popPhraseLine(mult){
   const X = POP_LINE, n = events.length, eps = 1e-6;
   const T = events.map(ev => ev.tWhole), end = Math.max(totalWhole, T[n - 1] + 0.25), mid = i => ((i + 1 < n ? T[i + 1] : end) + T[i]) / 2, dur = i => Math.max(1e-6, (i + 1 < n ? T[i + 1] : end) - T[i]);
   const bars = []; for (const ev of events) { const t = ev.tWhole - (ev.barPos > 0 ? ev.barPos : 0); if (!bars.length || (ev.mIdx !== bars[bars.length - 1].m && t > bars[bars.length - 1].t + eps)) bars.push({ m: ev.mIdx, t }); }
   const bl = events.find(ev => ev.barLen > 0)?.barLen || 1, L = events.find(ev => ev.beatLen > 0)?.beatLen || 0.25, len = bl / L * 60 / popTempoScale().beats < X.minBarSec ? 2 * X.bars : X.bars;
+  // 樂句交界收多少看旋律停多久:交界前一小節裡旋律(右手最上面、沒有被更高的長音蓋住的音)最長的間隔 ≤ 1 拍只收 weak,≥ 2.5 拍收滿
+  const mel = []; let hi = null;
+  for (const ev of events) { let m = null; for (const x of ev.notes) if (x.freq && !x.drum && (x.staff || 1) === 1 && (!m || x.freq > m.freq)) m = x; if (!m || (hi && hi.f > m.freq && hi.e > ev.tWhole + eps)) continue; mel.push(ev.tWhole); hi = { f: m.freq, e: ev.tWhole + m.durWhole }; }
+  const rest = t => { let g = 0; for (let i = 0; i < mel.length; i++) if (mel[i] >= t - bl - eps && mel[i] < t - eps) g = Math.max(g, (i + 1 < mel.length ? mel[i + 1] : end) - mel[i]); const [a, b] = X.restBeats; return X.weak + (1 - X.weak) * Math.max(0, Math.min(1, (g / L - a) / (b - a))); };
   // 段落開頭對到最近的小節線,每段再切成樂句
   const secs = new Set([0]); for (const g of perfSections()) { let b = 0; bars.forEach((x, i) => { if (Math.abs(x.t - g.t) < Math.abs(bars[b].t - g.t)) b = i; }); secs.add(b); }
   const S = [...secs].sort((a, b) => a - b).filter((b, i, a) => !i || b - a[i - 1] >= 2 || b === 0), cut = [];
-  S.forEach((a, k) => { const e = k + 1 < S.length ? S[k + 1] : bars.length; for (let b = a; b < e; b += len) if (b === a || e - b > 1) cut.push({ t: bars[b].t, k: b === a ? X.section : 1 }); });
+  S.forEach((a, k) => { const e = k + 1 < S.length ? S[k + 1] : bars.length; for (let b = a; b < e; b += len) if (b === a || e - b > 1) cut.push({ t: bars[b].t, k: b === a ? X.section : rest(bars[b].t) }); });
   cut.push({ t: end, k: X.section });
   const ly = mult.map(Math.log), so = [...ly].sort((a, b) => a - b), m0 = so[n >> 1], near = t => { let a = 0, w = 0; for (let i = 0; i < n; i++) { const d = (mid(i) - t) / (X.smooth * bl); if (Math.abs(d) > 3) continue; const g = Math.exp(-d * d / 2) * dur(i); a += g * ly[i]; w += g; } return w > 0 ? Math.max(-X.dev, Math.min(X.dev, a / w - m0)) : 0; };
   const arc = X.arc * popTempoScale().scale, K = [];
-  cut.forEach((c, i) => { K.push([c.t, near(c.t) - arc * c.k]); if (i + 1 < cut.length) K.push([c.t + X.peak * (cut[i + 1].t - c.t), null]); });
+  const size = i => i < 0 || i + 1 >= cut.length ? 1 : Math.min(1, (cut[i + 1].t - cut[i].t) / (X.bars * bl));   // 不到 4 小節的短樂句弧度照長度縮,不然一下快一下慢
+  cut.forEach((c, i) => { K.push([c.t, near(c.t) - arc * c.k * Math.min(size(i - 1), size(i))]); if (i + 1 < cut.length) K.push([c.t + X.peak * (cut[i + 1].t - c.t), null]); });
   // 句中一定比兩端快:先推進、再收回
-  for (let i = 1; i < K.length; i += 2) K[i][1] = Math.max(near(K[i][0]) + arc, Math.max(K[i - 1][1], K[i + 1][1]) + arc);
+  for (let i = 1; i < K.length; i += 2) { const a = arc * size((i - 1) / 2); K[i][1] = Math.max(near(K[i][0]) + a, Math.max(K[i - 1][1], K[i + 1][1]) + a); }
   let j = 0, s = 0, w = 0; const y = [];
   for (let i = 0; i < n; i++) { const t = mid(i); while (j + 2 < K.length && K[j + 1][0] <= t) j++; const f = Math.max(0, Math.min(1, (t - K[j][0]) / Math.max(eps, K[j + 1][0] - K[j][0]))), c = (1 - Math.cos(Math.PI * f)) / 2; y.push(K[j][1] * (1 - c) + K[j + 1][1] * c); s += y[i] * dur(i); w += dur(i); }
   for (let i = 0; i < n; i++) mult[i] = Math.exp(y[i] - s / w);
