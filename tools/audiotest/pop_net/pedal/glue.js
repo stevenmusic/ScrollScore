@@ -5,7 +5,7 @@
    用 Pop1K7 的真人翻彈訓練(CC BY 4.0;它的音長 = 弦真正停下來的時間,一次收掉一大片 = 踏板放開)。
    新和弦先響、舊和弦晚 PEDAL_CHANGE.lag 秒才收(真人中位數 0.044 秒)。斷音照寫的短。用原調音高與譜上速度,移調、改速度滑桿不會變。
    目前預設關閉,網址加 ?nn=1 才用;程式裡用 window.NN_PEDAL_OVERRIDE({ on:true }) */
-const NN_PEDAL = Object.assign({ on: false, th: 0.35, bassTh: 0.2, maxWhole: 4, minNotes: 24 }, window.NN_PEDAL_OVERRIDE || {});
+const NN_PEDAL = Object.assign({ on: false, th: 0.35, bassTh: 0.2, maxWhole: 4, minNotes: 24, lift: 0.5, liftMax: 0.06, liftTau: 0.2 }, window.NN_PEDAL_OVERRIDE || {});
 try { const q = new URLSearchParams(location.search).get("nn"); if (q === "0") NN_PEDAL.on = false; else if (q === "1") NN_PEDAL.on = true; } catch (e) {}
 let nnPedalModel = null;
 // 整首的踏板範圍(記譜位置,全音符);不適用時回傳 null(照以前的規則)
@@ -64,5 +64,40 @@ function nnPedalRanges(){
   const out = []; let s = onset.get(keys[0]);
   for (const [a, b] of rel) { if (a > s + eps) out.push({ start: s, end: a }); s = Math.max(s, b); }
   if (endW > s + eps) out.push({ start: s, end: endW });
+  out.lift = nnLiftNotes(q, p, pos, onset, out);
+  return out;
+}
+/* 踏板踩著時先收小的音(NN_PEDAL.lift,使用者 2026-12:「觸鍵、踏板也是真人很重要的一環」):
+   真人不是每個音都全音量響到換踏板——踏板踩淺一點或很快點一下,有些音(約 4%:換句前的低音、經過音、馬上要再彈的音)在同一手下一個音來時就先收小。
+   是哪些音從樂譜看得出來(NN_LIFT_MODEL:小決策樹,Pop1K7 訓練;60 首驗證曲 53 首的音長更接近真人)。
+   收小 = 從那時起照半踏板衰減 × liftTau,不是硬切。以下不收:譜上寫得更長的音(按著)、每小節第一拍最低的低音(和聲的根)。
+   回傳 Map:格 × 128 + 原調音高 → 收小的位置(記譜位置,全音符) */
+function nnLiftNotes(q, p, pos, onset, ranges){
+  const out = new Map(), pick = []; if (!(NN_PEDAL.lift < 1)) return out;
+  const S = 16, on = new Map(); q.forEach((k, i) => { if (!on.has(k)) on.set(k, []); on.get(k).push(p[i]); });
+  const all = [...on.keys()].sort((a, b) => a - b), hand = [0, 1].map(h => all.filter(k => on.get(k).some(m => (m >= 60) === !!h)));
+  const at = [0, 0]; let r = 0;
+  for (const k of all) {
+    const w = onset.get(k);
+    while (r < ranges.length && ranges[r].end <= w + 1e-4) r++;
+    const R = ranges[r]; if (!R || w < R.start - 1e-4) continue;
+    const rel = Math.round(R.end * S), c = on.get(k), lo = Math.min(...c), hi = Math.max(...c);
+    for (const m of c) {
+      const h = m >= 60 ? 1 : 0, ks = hand[h]; while (at[h] < ks.length && ks[at[h]] <= k) at[h]++;
+      const z = at[h]; if (z >= ks.length || ks[z] >= rel) continue;
+      if (m === lo && m < 48 && pos[k] === 0) continue;
+      let same = 99; for (let j = z; j < Math.min(ks.length, z + 40); j++) if (on.get(ks[j]).includes(m)) { same = ks[j] - k; break; }
+      const T = Math.min(64, rel - k, same), g = Math.min(32, ks[z] - k); if (T < 4 || same <= g) continue;
+      const nx = on.get(ks[z]).filter(a => (a >= 60) === !!h).map(a => a - m);
+      let cnt = 0; for (let a = k + 1; a < Math.min(k + 17, rel); a++) if (on.has(a)) cnt++;
+      const f = [m, T, g, z + 1 < ks.length ? Math.min(32, ks[z + 1] - k) : 32, nx.reduce((a, b) => Math.abs(b) < Math.abs(a) ? b : a), Math.min(...nx),
+        +c.includes(m + 12), +c.includes(m - 12), +(m === lo), +(m === hi), c.length, pos[k] % 4, (pos[k] >> 2) % 4, Math.min(33, same), cnt];
+      let y = NN_LIFT_MODEL.b; for (let t of NN_LIFT_MODEL.t) { while (Array.isArray(t)) t = f[t[0]] <= t[1] ? t[2] : t[3]; y += t; }
+      if (1 / (1 + Math.exp(-y)) > NN_PEDAL.lift) pick.push([y, k * 128 + m, onset.get(ks[z])]);
+    }
+  }
+  // 一首最多 liftMax(6%):同一個伴奏音型整首重複時不會每一次都收;留最有把握的
+  pick.sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  for (const [, id, w] of pick.slice(0, Math.round(NN_PEDAL.liftMax * q.length))) out.set(id, w);
   return out;
 }
