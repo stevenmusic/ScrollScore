@@ -10,12 +10,13 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf("--" + k); return i >= 0 ? args[i + 1] : d; };
 // --root:要測的 ScrollScore 目錄(預設本 repo),拿來跟舊版本 A/B
-const ROOT = path.resolve(opt("root", path.join(path.dirname(new URL(import.meta.url).pathname), "../..")));
+const ROOT = path.resolve(opt("root", path.join(path.dirname(fileURLToPath(import.meta.url)), "../..")));
 const flag = k => args.includes("--" + k);
 const [scorePath, outPath] = args;
 if (!scorePath || !outPath) { console.error("usage: node render.mjs score.xml out.wav [--inst piano] [--tempo N] [--taps] [--root 目錄] [--set JSON(改 MASTER/DRUM_BUS 等參數)]"); process.exit(1); }
@@ -35,7 +36,7 @@ const server = http.createServer((req, res) => {
 await new Promise(r => server.listen(0, "127.0.0.1", r));
 const port = server.address().port;
 
-const browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
+const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ["--autoplay-policy=no-user-gesture-required"] });
 const page = await browser.newPage();
 page.on("pageerror", e => console.error("[pageerror]", e.message));
 page.on("console", m => { if (m.type() === "error" || /自己的音源|撥弦音源|^pluck /.test(m.text()) || process.env.ALLLOG) console.error("[console]", m.text()); });
@@ -67,6 +68,8 @@ const sets = JSON.parse(opt("set", "{}"));
 if (opt("busgain", null)) await page.evaluate(g => { window.__busGain = g; }, +opt("busgain"));
 await page.evaluate(sets => { for (const [k, v] of Object.entries(sets)) { const [o, f] = k.split("."); eval(o)[f] = v; } }, sets);
 await page.evaluate(i => { try { localStorage.clear(); } catch (e) {} if (i) $("instrument").value = i; }, inst);
+// --ls JSON:清空設定後寫入 localStorage(例如 {"ss_userPianoSpace":"30"})
+await page.evaluate(o => { for (const k in o) localStorage.setItem(k, o[k]); }, JSON.parse(opt("ls", "{}")));
 await page.setInputFiles("#fileInput", path.resolve(scorePath));
 await page.waitForFunction(() => typeof events !== "undefined" && events.length > 0 && typeof totalWhole !== "undefined" && totalWhole > 0, null, { timeout: 120000 });
 // --sfzdir 目錄 [--sfz 檔名]:用「自己的鋼琴音源」(USER_PIANO)彈,跟網頁選資料夾一樣
