@@ -13,3 +13,5 @@
 - `node layers.mjs <輸出資料夾>`:讀 `samples-fix.tsv`,每個鍵換力度層時音量/亮度跳多少(實際層差 − `compactVelocity` 的表),寫 `layers.tsv`
 - `node releases.mjs <音源資料夾> <輸出資料夾>`:制音器聲、機械聲比琴音大多少、拖多長、哪些鍵突出,寫 `releases.tsv`
 - `boot.mjs`:共用的頁面載入。都只寫數字,不存聲音
+- `node export.mjs <輸出資料夾> > export.txt`:把 `layers.tsv`、`releases.tsv` 縮成幾行數字
+- `python3 fit_layers.py export.txt`(要 numpy):算出 index.html 的 `compactLayerFix`(每鍵每層)、`compactDamperFix`(制音器聲),並列出修正前後的差

@@ -15001,6 +15001,17 @@ function compactKeyOf(U, path){
   if (!U.keyOf) { U.keyOf = new Map(); if (isCompactPiano(U)) for (const r of U.regions) if (r.trig === "attack" && !r.onCC && !r.onOther && !r.offset && r.lokey === r.hikey && !U.keyOf.has(r.path)) U.keyOf.set(r.path, [r.lokey, r.locc64 >= 64]); }
   return U.keyOf.get(path);
 }
+/* 300 Grand Compact 每個鍵由弱到強的曲線、制音器聲(只用在 isCompactPiano;使用者 2026-12-24「持續修正」)。
+   compactVelocity 是各八度的平均層差,某個鍵自己的層差不同時換層就突然變大/變小(高音 87~96 最明顯,由弱到強累積差到 9 dB);
+   制音器落下的錄音也有幾個鍵比鄰鍵大/小 6~12 dB。一個字母 = 一層的 dB 修正(m = 0,每格 0.5 dB),一串 12 層,琴鍵從 21 起。
+   只修掉七成、有上限(每層 ±4、制音器 −7~+3 dB);C4 不踩踏板是音量基準,不動。重算:tools/audiotest/compact/fit_layers.py */
+const COMPACT_LAYERFIX = Object.assign({ amt: 1, damper: 1 }, window.COMPACT_LAYERFIX_OVERRIDE || {});
+const compactLayerFix = [
+  "kllmmmmnnmnm lmmmmmmmmmmm mmmmmmmmmmmm ommmmmmmmmmm mmmmmmmmmnmm lmmmmmmmmmom mmmmmmmmmmll mlmmmmmmmmmm mmmmmmmmmmmm mnmmmmlmmllm mmmmmmmmmlkk ommmmmmmmmmk pmmmmmmlkjjj ommmmmmmmkjj nmmmmmmmmmmk mmmmmmmnnmlm mmmmmmmmmmmm kmmmlmmmmmmm ilmmmmmmmmmm lllmmmmmmmmn lmmmmmmmmmmm lmmmmmmmmmmn mmmmmmmmmmmm mmlmmmmmmmmm nmmllmnmmmmm mmmmmmmmmmmm mlmmklmmmmml mmmmmmmmmmmm onnmmmmmmmmm mmmmlmmmmmmm pmmmmmmmmmmm lmmmmmmmmmmm mmmmnmmmmmml mmmmmmmmmmnn lmmmmmmmmmmm nmmmmmmmmmnm mnmmmmlmmmmm mmmmmmmmmmon mmmmmmmmmmnn mmmmmmmmmmmm tmmmmmmmmmml mmnmmmmmmmmm mmmmmmmmmmkk kmnnmmmmmmml mjkmmmmmmmmn kllmmmnnmmmm lmmmmmmmmmmm ommmmmmmmmmm lmmllmmmmmmm nmlmmmmmmmmm lmmmmmmmnnmm qpoommmmllmm nmlmmmmmmlmn jkmmmmmmmmmn nmmmmmmmmmmm kmmmmmmmmmpp onmmmmmlllmm pmnmmmmlmmlm nmmnnmmmmlmm nmmmmmmmmmmm mmmmmmmmmmmm lnnmmmmmmmll rqmmmmmmmmmm qmmmmmmmmmmm hlmnmmmmmmmm nnmmmmmmmmmm lmmmmmmmmmmm rutqnmmkkkkk uupnmmmmlmlk uusqommmmllm utrommmmmmmm rqpommmmmmll uuupmmlklmmm mnooonmmllll pqoonmmmmlll rpnnmlmmmmmm ijllmmmmmmnm jjkmmmmmmnnn mlmmmmmmmmmm lmmmmmmmmlmm jjlmmmmmmmmm llmmmnnmmmmm jiiklmmnnopp jjkmmmmmmmmm kkllmmnmmmmm mmmmnmmmmmmm lmllmmmmmmml iijklmnooomm",
+  "mmmmmmmnnnpp mmmmmmmmmmop mmmmmmmmmmoo mmmmmmmnmmmm mmmmmmmmmmnm lmmmmmmmmmnm mmmmmmmmmmkl mmmmmmmmmmmm mmmmmmmmmmmm mmmmmmmmmmlm mmmmmmmmmlkk mmmmmmmmmmmk mmmmmmmmljij mmmmmmmmmmij mmmmmmmmmmmk mmmmmmmmmmmm mmmmmmmmmmnm mmmmmmmmmnon mmmmmmmmmnoo mmmmmmmmmmmm mmmmmmmmmmmm nnmmmmmmmmmm mmmmmmmmmmmm mmmmmmmmmmnn mmmmmmmmmmnm mmmmmmmmmmmm mmmmmmmmmnnn mmmmmmmmmmmm mmmmmmmmmmmm mmmmmmmmmmmm mmmmmmmmmmml lmmmmmmmmmmm mmmmmmmmmmml mmmmmmmmmmmm mmmmmmmmmmmm mmmmmmmmmmmm nnmmmmmmmmmm mmmmmmmmmmnn mmmmmmmmmmmm mmmmmmmmmmmm ommmmmmmmmmm mmmmmmmmmmmm mmmmmmmmmmll mmmmmmmmmmmm lllmmmmmmnmn kilmmmmmmmmn lmmmmmmmmmmm lmllmmmmmmmm mmmmlmmmmmmm mmmkmmmmmmmm lmmmmmmmmmmm mmmmmmmmmmml mmmmmmmmnnmm kllmmmmmmnnn mmmmmmmmmmml lmmmmmmmmmnn mmmmmmmmmmmm mkmmmmmmmmmm mmmmmmmmmmml mlmmmmmmmmml nmmlmmmmmmmm mmmmmmmmmmlk nnmmmmmmmmml nmmmmmmmmmmm klmnnmnmmmmm nnmmmmlmllmm pponmmmmlllm ssppmmmkkjkk uqommmmllmlk ssponmmlmllm tomnmmmlmmmm utqonmmlmlll uuuqnmlkllmm npqoommlkkkk pqqoommmmmmm uspommmmmmmm kmmmmmmmmmnm kllmmmmmmnnn mnonmmmmmmlm lmmmmmmmlllm mmmmmmmmmmmm lmmmmmnmmmmm jjjklmmnnooo ikkmmmmmmmmm ljlmmmmmmmmm lmmmmmmmmmmm millmmmmmnmm ggijlmnooomm"
+].map(s => s.split(" "));
+const compactDamperFix = "mmmmmmmmmmik mmmmmlkkmplm mmmmlnmmpnpo mmmpososrmmm qqonmmmmmnop mmmmmmmmmkmm mmmmljjljkim mmlmmmmmmmmm mnmmmlllmlmn mmpmmmmmmmnm nmmmmmmmmmmm mmmmnmmmnpmm kmmmlrjmsjii mmmmrsssmmmm mmmmmlssssss oompmorpssss nnmmmpmmmmmm pnmmmmmkklmm klmljkjjiimm ljjjjjkkjilk mmmmmmprmmmm pmmmmmmnmrlm rpqoonrsqssm mmmmmmmmmmmm jkkllkjlkjkm kkmllllllmpm mmlmmmmmlmmm kmmmmmmlkkmk qopnnnnnsmms qqqprppqpmms mmmnmmmmmmmm lmmlmmmlmmsn jmmjlmpmmmrr mmmmmmmmssms qpopqqmmmmli mljjkkjjkmmb oonnmmmmmmmm hghhhgfdf`lj kllmmmmoskmn fgmlmlmmlisp ssrqsprsrpsp mmlmmmnlmmmm pmmommmmmmss rmmmmmnmmjpi ofdbccm_jamr lmmmmmpmnpmh ojmmmmmmmnoi jqsmmmmmmmne pmmmmkmmmmjm mkmmmmmmmjge sormpmmmmqrq mccimmmmmmmm skmmmmmmmmnm jspmnoqqssss qmsmmmmmmros kglmmmmmlfdg lsjkklmmmmig smssqrssssss miimmmmlihgq lmmommmmmmmp scmmlmjmmmmm smnmmmmmmmsp mmoommmmmmga jkmnmmmlkkmd ssfhmmkllmmp onmmmmmmihdm skmmmmmmmmmm lhgklmmprsss melmpooqmonm poonmmpsssss mggmmmnmmmmm".split(" ");
+const compactFixDb = (T, key, i) => { const c = (T[key - 21] || "").charCodeAt(i); return c ? (c - 109) / 2 : 0; };
 function compactLayerGain(r, vel){
   if (r.onCC || r.lokey !== r.hikey || r.lokey < 21 || r.lokey > 108) return null;
   const { hi, steps } = compactVelocity[r.locc64 >= 64 ? 1 : 0];
@@ -15012,7 +15023,7 @@ function compactLayerGain(r, vel){
   const oct = Math.max(0, (r.lokey - 24) / 12), a = Math.floor(oct);
   const step = steps[a][j] + (steps[Math.ceil(oct)][j] - steps[a][j]) * (oct - a);
   const db = delta * step / (center(j + 1) - center(j));
-  return Math.pow(10, Math.max(-3, Math.min(3, db)) / 20);
+  return Math.pow(10, (Math.max(-3, Math.min(3, db)) + compactFixDb(compactLayerFix[r.locc64 >= 64 ? 1 : 0], r.lokey, i) * COMPACT_LAYERFIX.amt) / 20);
 }
 /* 層內音量平滑(USER_PIANO.layerSmooth,2026-11 使用者:「左手比右手小聲有加上去嗎?所有通用規則都要加上」):
    amp_veltrack=0(照錄音原本大小,300 Grand)的音源,力度只決定用哪一層,同一層裡音量完全一樣 → 演奏規則裡幾個力度的差(左右手平衡、重音、漸強、
@@ -15285,6 +15296,22 @@ function userNoteDecayDb(srcs, when, t){
     best = Math.max(best, cur / pk); }
   return best < 0 ? 0 : -20 * Math.log10(Math.max(1e-4, best));
 }
+/* 300 Grand Compact 放開琴鍵的機械聲不蓋過琴音(只用在 isCompactPiano;使用者 2026-12-24「持續修正」):
+   真實錄音量到機械聲幾乎不隨力度變小,輕彈高音時比琴音本身還大聲(C7 力度 40 約 +3 dB,中低音 −17~−23 dB)。
+   照這一下實際用到的錄音比峰值:機械聲超過「琴音 − below dB」的部分減掉 amt 成;本來就小的(中低音、強彈)不動 */
+const COMPACT_KEYNOISE = Object.assign({ below: 16, amt: 0.85 }, window.COMPACT_KEYNOISE_OVERRIDE || {});
+function userRegionsPeakDb(regs, vel){
+  let top = 0;
+  for (const r of regs) { const b = userPiano.buf.get(r.path); if (!b || !b.__env) continue;
+    if (b.__pk === undefined) { let m = 0; for (const x of b.__env) if (x > m) m = x; b.__pk = m; }
+    top = Math.max(top, b.__pk * r.amp * sfzVelAmp(r, vel) * userLayerSmooth(r, vel)); }
+  return top > 0 ? 20 * Math.log10(top) : -Infinity;
+}
+function compactKeyNoiseCut(noteRegs, noiseRegs, vel, dec){
+  if (!isCompactPiano(userPiano) || !(COMPACT_KEYNOISE.amt > 0)) return 0;
+  const over = userRegionsPeakDb(noiseRegs, vel) - dec - (userRegionsPeakDb(noteRegs, vel) - COMPACT_KEYNOISE.below);
+  return Number.isFinite(over) && over > 0 ? over * COMPACT_KEYNOISE.amt : 0;
+}
 /* 每 1024 個取樣的峰值(所有聲道),給「聽不到的尾巴不播」用 */
 function userBufEnv(b){
   const blk = 1024, n = Math.ceil(b.length / blk), env = new Float32Array(n);
@@ -15516,7 +15543,7 @@ function userPianoVoice(m, tm, when, vel, keyUp, damperAt, halfPedal, pedalDown,
       // 量這個音自己錄音的包絡(userBufEnv):放鍵那一刻比開頭 0.5 秒最大處小多少 dB,放鍵聲跟著小 relFollow 倍(最多 relFollowMax dB),
       // 跟 rt_decay 取較小聲的那個;機械聲(release_key)與琴弦共鳴(sw_down)不套
       const fol = USER_PIANO.relFollow > 0 ? userNoteDecayDb(srcs, when, relAt) * USER_PIANO.relFollow : 0;
-      if (raw) { for (const [dec, list] of groups) { const att = Math.max(dec * held, Math.min(USER_PIANO.relFollowMax, fol)); if (dec * held < 60) for (const sub of [list.filter(r => r.relKey), list.filter(r => !r.relKey)]) if (sub.length) add(userPianoPlayRegions(sub, relAt, vq, gain * Math.pow(10, -(sub[0].relKey ? dec * held : att) / 20), tm, rg)); } }   // rt_decay 已經小 60dB 以上的放鍵聲聽不到,不播(省 CPU)
+      if (raw) { for (const [dec, list] of groups) { const att = Math.max(dec * held, Math.min(USER_PIANO.relFollowMax, fol)); if (dec * held < 60) for (const sub of [list.filter(r => r.relKey), list.filter(r => !r.relKey)]) if (sub.length) add(userPianoPlayRegions(sub, relAt, vq, gain * Math.pow(10, -(sub[0].relKey ? dec * held + compactKeyNoiseCut(regs, sub, vq, dec * held) : att - (singleDamper ? compactFixDb(compactDamperFix, m, compactVelocity[0].hi.indexOf(sub[0].hivel)) * COMPACT_LAYERFIX.damper : 0)) / 20), tm, rg)); } }   // rt_decay 已經小 60dB 以上的放鍵聲聽不到,不播(省 CPU)
       else {
         const relBase = userGainFor(100, userVelFor(100));
         for (const [dec, list] of groups) for (const r of list) add(userPianoPlayRegions([r], damperAt, vq, relBase * sfzVelGain(r.veltrack, vq) / sfzVelGain(r.veltrack, userVelFor(100)) * Math.pow(10, -dec * held / 20), tm, rg));
