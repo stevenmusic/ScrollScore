@@ -50,7 +50,9 @@ function nnScore(){
 // 每個音的力度(標準化,整首平均 0)與每小節平均
 function nnRawVelocity(){
   const c = nnScore(); if (!c.ok || c.z) return c;
-  c.z = NNP.perform(nnModels.vel, c.notes.map(x => x.q), c.notes.map(x => x.p), c.qpm, c.bars, NN_PERF.tau, 1).z;
+  // 每首歌有自己的彈奏習慣(網路裡一組隨機數,整首不變):種子由樂譜算出來,同一首每次一樣、移調也一樣,不同的歌不一樣。以前每首都用同一個種子 = 每首歌同一種習慣,一聽就認得出來
+  let h = 2166136261; for (const x of c.notes) h = Math.imul(h ^ (x.q * 128 + x.p), 16777619);
+  c.z = NNP.perform(nnModels.vel, c.notes.map(x => x.q), c.notes.map(x => x.p), c.qpm, c.bars, NN_PERF.tau, h | 0).z;
   return c;
 }
 function nnVelocity(){
