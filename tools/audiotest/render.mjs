@@ -119,6 +119,8 @@ const info = await page.evaluate(async () => {
   return { worklet, hasDrum, hasPitched, total: totalSec(), inst: currentInstrument(), len: __ctx.length / 48000, tempo: bpm() };
 });
 console.error("info", JSON.stringify(info));
+// 環境變數 PROBE=檔案:載入完在頁面裡執行這段程式(回傳值印成 JSON),不合成聲音就結束(compact/balance.mjs 用)
+if (process.env.PROBE) { console.log(JSON.stringify(await page.evaluate(fs.readFileSync(process.env.PROBE, "utf8")))); await browser.close(); server.close(); process.exit(0); }
 const t0 = Date.now();
 const nch = await page.evaluate(async ([taps, tapSrc]) => {
   const ctx = __ctx;
