@@ -50,7 +50,7 @@ for (let o = 0; o < n; o += 24) {
       let pk = 0; for (let i = 0; i < L.length; i++) pk = Math.max(pk, Math.abs(L[i]), Math.abs(R[i]));
       let on = 0; while (on < L.length && Math.abs(L[on]) < 0.05 * pk && Math.abs(R[on]) < 0.05 * pk) on++;
       const rms = (a, z) => { let s = 0, c = 0; for (let i = on + Math.round(a * sr); i < Math.min(L.length, on + Math.round(z * sr)); i++) { s += L[i] * L[i] + R[i] * R[i]; c += 2; } return 10 * Math.log10(s / Math.max(1, c) + 1e-20) + 20 * Math.log10(r.amp); };
-      const e = toneBands(L, R, sr, Math.max(0, on - 200), 1, 1), f0 = 440 * 2 ** ((r.lokey - 69) / 12), B = USER_PIANO_TONE.bands;
+      const e = toneBands(L, R, sr, Math.max(0, on - 200), 1, 1), f0 = 440 * 2 ** (((r.center ?? r.lokey) - 69) / 12), B = USER_PIANO_TONE.bands;
       let hi = 0, all = 0, m = 0, s = 0; B.forEach((q, j) => { const p = e.m[j] + e.s[j]; all += p; if (q > Math.max(1500, 3 * f0)) hi += p; if (q > 200 && q < 3000) { m += e.m[j]; s += e.s[j]; } });
       const d = x => 10 * Math.log10(x + 1e-20);
       // 前四個泛音各自的音量與 K 加權響度(kl):分得出「基音特別弱」還是「整個音都小聲」
