@@ -1,0 +1,23 @@
+# 規則:(n)ASAP 有 ≥ 3 份可靠逐音對照、int(md5(資料夾),16) % 5 == 0
+Bach/Fugue/bwv_860
+Bach/Fugue/bwv_865
+Bach/Italian_concerto
+Bach/Prelude/bwv_848
+Bach/Prelude/bwv_875
+Bach/Prelude/bwv_893
+Beethoven/Piano_Sonatas/16-1
+Beethoven/Piano_Sonatas/24-1
+Beethoven/Piano_Sonatas/26-1
+Beethoven/Piano_Sonatas/26-2
+Beethoven/Piano_Sonatas/28-1
+Beethoven/Piano_Sonatas/4-1
+Chopin/Ballades/1
+Chopin/Etudes_op_25/11
+Chopin/Scherzos/31
+Haydn/Keyboard_Sonatas/32-1_no_repeat
+Haydn/Keyboard_Sonatas/50-1_no_repeat
+Liszt/Ballade_2
+Liszt/Gran_Etudes_de_Paganini/2_La_campanella
+Schubert/Impromptu_op.90_D.899/3
+Schubert/Piano_Sonatas/894-2
+Schumann/Kreisleriana/6
