@@ -6,7 +6,7 @@
    右手平均沒比左手大 3.5(hands,真人最少的一成);超過的部分收掉六成(keep 0.4)。真人範圍內不動——左右手比例、和弦裡誰大聲,網路已經從真人學到了,規則再壓一次反而聽得出來。
    後面所有保護(導歌往上、段落銜接、副歌不變小、開頭/安靜處下限、伴奏和弦不突出、低音、重音、右手比左手大聲)照舊。
    網路用原調的音高、譜上寫的速度,所以移調、改速度滑桿不會改變演奏。目前預設關閉(使用者 2026-12-23:「先放上去,但預設關閉」),網址加 ?nn=1 才用;程式裡用 window.NN_PERF_OVERRIDE({ on:true }) */
-const NN_PERF = Object.assign({ on: false, scale: 8.5, within: 1, line: 1, lineTop: 99, hands: 3.5, onTop: -14, bassOct: 10, accUp: 9, accDown: 11, keep: 0.4, range: 0.6, bar: 0.75, barMarks: 0.35, tau: 1, tempo: 1, flowTries: 16, flowBlend: 0.8, flowLo: -0.15, flowHi: 0.09, flowRise: 0.05, flowSharp: 0.35, flowGain: [0.9, 0.8], onset: 1.2, onsetLevel: [0.1, 0.45], onsetGrid: 0, onsetEven: 0.05, runSec: [0.26, 0.4], onsetCap: 0.5, async: 1, asyncSpread: 1, asyncCap: 25, minNotes: 24 }, window.NN_PERF_OVERRIDE || {});
+const NN_PERF = Object.assign({ on: false, scale: 8.5, within: 1, line: 1, lineTop: 99, hands: 3.5, onTop: -14, bassOct: 10, accUp: 9, accDown: 11, keep: 0.4, range: 0.6, bar: 0.75, barMarks: 0.35, tau: 1, tempo: 1, flowTries: 1, flowBlend: 0, flowLo: -0.15, flowHi: 0.09, flowRise: 0.05, flowSharp: 0, flowGain: [1.2, 0], onset: 0, onsetLevel: [0.1, 0.45], onsetGrid: 0, onsetEven: 0.05, runSec: [0.26, 0.4], onsetCap: 0.5, async: 1, asyncSpread: 1, asyncCap: 25, minNotes: 24 }, window.NN_PERF_OVERRIDE || {});
 try { const q = new URLSearchParams(location.search).get("nn"); if (q === "0") NN_PERF.on = false; else if (q === "1") NN_PERF.on = true; } catch (e) {}
 let nnCache = null, nnModels = null;
 function nnOn(){ return NN_PERF.on && NN_VEL_MODEL && classicalProbInfo().p < 0.5; }
@@ -124,7 +124,7 @@ function nnFlowScore(){
   for (let i = 0; i <= L; i++) y[i] = y0[i] + X.flowSharp * (y0[i] - (y0[Math.max(0, i - 1)] + y0[i] + y0[Math.min(L, i + 1)]) / 3);
   for (let i = 0; i < y.length; i++) y[i] = Math.max(X.flowLo, Math.min(X.flowHi, y[i]));
   for (let i = 1; i < y.length; i++) y[i] = Math.min(y[i], y[i - 1] + X.flowRise);
-  const e = NNP.flowOnsets(nnModels.flow, Q, P, Z, c.felt, t, c.bpb === 3 ? 36 : 48, X.onsetLevel, 1, 1, X.onsetGrid);
+  const e = X.onset > 0 && NNP.flowOnsets(nnModels.flow, Q, P, Z, c.felt, t, c.bpb === 3 ? 36 : 48, X.onsetLevel, 1, 1, X.onsetGrid);
   return c.flow = { t, e, q: Q, order: o };
 }
 function nnTempoMult(scale){

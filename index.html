@@ -8734,6 +8734,45 @@ function popRecoverGently(mult, wf){
     if (mult[i] > cap) mult[i] = cap;
   }
 }
+/* 每個樂句一條平滑的快慢線(POP_LINE,使用者 2026-12-24 盲聽:「拍子快慢現在聽起來像是隨機的,而不是線性」;只用在非古典;演奏網路開著或網址有 ?line=1 才用,網站預設等使用者決定):
+   量到的原因:① 每半小節的快慢一半以上在來回反向 ② 每個音再各自早晚約 10ms(兩手漂移、律動感、逐音早晚),疊起來相鄰兩拍的變化約 70% 反向,跟亂數一樣。
+   現在:樂句 = 段落裡每 bars 4 小節(剩 1 小節併進前一句;一小節不到 minBarSec 秒時 8 小節),樂句開頭 → peak 0.6 處慢慢推進、之後慢慢收回,
+   中間餘弦內插,一句只轉一次方向。每一句多快多慢仍照模型(網路或規則)在那附近 ±1 小節的平均(離中位數最多 dev),再加固定的弧度 arc(樂句交界慢 arc、最前面快 arc,段落交界 × section);
+   弧度照 popTempoScale 縮(快歌比較穩),整首平均 = 原速。譜上 rit./延長記號/a tempo、曲尾漸慢在這之後照舊。
+   popOnLine:旋律(每隻手最高音)準準在線上,另一隻手固定晚 lead 秒,同一手和弦裡的先後照舊(最多差 spread 秒);快速單音音型的手不動。兩手漂移、律動感、拍內鬆緊不用 */
+const POP_LINE = Object.assign({ on: /[?&]line=1/.test(location.search), bars: 4, minBarSec: 1.2, peak: 0.6, arc: 0.016, section: 1.4, smooth: 1, dev: 0.04, lead: 0.006, spread: 0.02 }, window.POP_LINE_OVERRIDE || {});
+function popLineOn(){ return POP_LINE.on || NN_PERF.on; }   // 演奏網路開著就用;網站預設還沒換(要先給使用者決定),網址加 ?line=1 可以先試
+function popPhraseLine(mult){
+  const X = POP_LINE, n = events.length, eps = 1e-6;
+  const T = events.map(ev => ev.tWhole), end = Math.max(totalWhole, T[n - 1] + 0.25), mid = i => ((i + 1 < n ? T[i + 1] : end) + T[i]) / 2, dur = i => Math.max(1e-6, (i + 1 < n ? T[i + 1] : end) - T[i]);
+  const bars = []; for (const ev of events) { const t = ev.tWhole - (ev.barPos > 0 ? ev.barPos : 0); if (!bars.length || (ev.mIdx !== bars[bars.length - 1].m && t > bars[bars.length - 1].t + eps)) bars.push({ m: ev.mIdx, t }); }
+  const bl = events.find(ev => ev.barLen > 0)?.barLen || 1, L = events.find(ev => ev.beatLen > 0)?.beatLen || 0.25, len = bl / L * 60 / popTempoScale().beats < X.minBarSec ? 2 * X.bars : X.bars;
+  // 段落開頭對到最近的小節線,每段再切成樂句
+  const secs = new Set([0]); for (const g of perfSections()) { let b = 0; bars.forEach((x, i) => { if (Math.abs(x.t - g.t) < Math.abs(bars[b].t - g.t)) b = i; }); secs.add(b); }
+  const S = [...secs].sort((a, b) => a - b).filter((b, i, a) => !i || b - a[i - 1] >= 2 || b === 0), cut = [];
+  S.forEach((a, k) => { const e = k + 1 < S.length ? S[k + 1] : bars.length; for (let b = a; b < e; b += len) if (b === a || e - b > 1) cut.push({ t: bars[b].t, k: b === a ? X.section : 1 }); });
+  cut.push({ t: end, k: X.section });
+  const ly = mult.map(Math.log), so = [...ly].sort((a, b) => a - b), m0 = so[n >> 1], near = t => { let a = 0, w = 0; for (let i = 0; i < n; i++) { const d = (mid(i) - t) / (X.smooth * bl); if (Math.abs(d) > 3) continue; const g = Math.exp(-d * d / 2) * dur(i); a += g * ly[i]; w += g; } return w > 0 ? Math.max(-X.dev, Math.min(X.dev, a / w - m0)) : 0; };
+  const arc = X.arc * popTempoScale().scale, K = [];
+  cut.forEach((c, i) => { K.push([c.t, near(c.t) - arc * c.k]); if (i + 1 < cut.length) K.push([c.t + X.peak * (cut[i + 1].t - c.t), null]); });
+  // 句中一定比兩端快:先推進、再收回
+  for (let i = 1; i < K.length; i += 2) K[i][1] = Math.max(near(K[i][0]) + arc, Math.max(K[i - 1][1], K[i + 1][1]) + arc);
+  let j = 0, s = 0, w = 0; const y = [];
+  for (let i = 0; i < n; i++) { const t = mid(i); while (j + 2 < K.length && K[j + 1][0] <= t) j++; const f = Math.max(0, Math.min(1, (t - K[j][0]) / Math.max(eps, K[j + 1][0] - K[j][0]))), c = (1 - Math.cos(Math.PI * f)) / 2; y.push(K[j][1] * (1 - c) + K[j + 1][1] * c); s += y[i] * dur(i); w += dur(i); }
+  for (let i = 0; i < n; i++) mult[i] = Math.exp(y[i] - s / w);
+}
+function popOnLine(multiStaff){
+  const run = pianoRunHands(multiStaff);
+  for (const ev of events) {
+    const by = {}; for (const n of ev.notes) if (!n.drum && n.freq && n.pdt != null && n.rollIndex == null) { const h = multiStaff ? (n.staff || 1) : 1; (by[h] = by[h] || []).push(n); }
+    const mel = Object.keys(by).find(h => by[h].some(n => n.pmel));
+    for (const h in by) {
+      const ns = by[h].sort((a, b) => b.freq - a.freq); if (ns.length === 1 && run.get(ev)?.has(+h)) { ns[0].pdt = 0; continue; }
+      const top = ns.find(n => n.pmel) || (+h === 1 ? ns[0] : null), ref = top ? top.pdt : Math.min(...ns.map(n => n.pdt)), at = mel != null && h !== mel ? POP_LINE.lead : 0;
+      for (const n of ns) n.pdt = at + Math.max(-POP_LINE.spread, Math.min(POP_LINE.spread, n.pdt - ref));
+    }
+  }
+}
 /* 譜上的 a tempo / Tempo I 一下回到原速(ATEMPO,使用者反映 2026-11:「A tempo 應該直接回到原來的速度,不然聽起來不自然」):
    彈性速度模型的預測會平滑 ±半拍,延長記號/rit. 前後的放慢被抹進 a tempo 之後(〈甲乙丙丁〉第 52 小節第一拍 0.82、
    之後 0.88、0.96…一整小節都還慢 1~3%),聽起來沒有回去。現在 a tempo 那個位置起 bars 1 小節內速度倍率 = 1
@@ -8807,7 +8846,8 @@ function buildRubatoMap(){
   const fastStyle = Math.max(0, (cp - 0.25) / 0.75);   // p ≤ 0.25 不加快,p = 1 跟以前一樣
   const mult = y.map(v => Math.exp((v - med) * (v < med ? RUBATO_AMOUNT.slow * style : RUBATO_AMOUNT.fast * fastStyle)));
   if (cp < 0.5 && nnOn()) { const m = nnTempoMult(1); if (m) for (let i = 0; i < n; i++) mult[i] = m[i]; }   // 非古典:每半小節的快慢由網路決定(NN_FLOW_MODEL;網路看得到曲子多快,快歌本來就比較穩,不再乘 popTempoScale)
-  if (cp < 0.5) popRecoverGently(mult, wf);   // 非古典:放慢之後慢慢回到原速(POP_RECOVER)
+  if (cp < 0.5 && popLineOn()) popPhraseLine(mult);   // 非古典:每個樂句一條平滑的快慢線(POP_LINE)
+  else if (cp < 0.5) popRecoverGently(mult, wf);   // 非古典:放慢之後慢慢回到原速(POP_RECOVER)
   // 延長記號是罕見但明確的情況,模型會低估(訓練時佔比太小):一般延長照 ASAP 真人平均補(那一拍慢 42%、前一個音慢 38%),
   // 長短依記號形狀/文字(fermataFactors,已併在 wf 裡);倍率範圍限制之後才套,很長的延長(0.33)不會被 0.45 下限擋掉
   // (以前最後一小節再 ×0.83,新倍率下會慢到 50%、真人 37%,拿掉)
@@ -8815,7 +8855,7 @@ function buildRubatoMap(){
   // 模型在倒數第三小節已經放慢 5% 時,倒數兩小節整段卡在終點 0.93,最後一小節跟倒數第二小節一樣快。
   // 現在從進入範圍前的速度 m0 開始,照 p^POP_END_RIT.shape 漸慢到 min(終點, m0 − drop):倒數第二小節接近原本、最後一小節最慢
   let endM0 = null;
-  if (popBreath) { for (let i = 0; i < n; i++) if (popBreath[i] < 1) { const j = i - 1; endM0 = j >= 0 ? Math.max(RUBATO_MULT_RANGE[0], Math.min(1, mult[j])) : 1; break; } }
+  if (popBreath) { for (let i = 0; i < n; i++) if (popBreath[i] < 1) { const j = i - 1; endM0 = j >= 0 ? Math.max(RUBATO_MULT_RANGE[0], Math.min(popLineOn() ? 1.05 : 1, mult[j])) : 1; break; } }
   const endTgt = endM0 == null ? null : Math.min(popBreath.endTo, endM0 - POP_END_RIT.drop);
   for (let i = 0; i < n; i++) {
     if (endM0 != null && popBreath[i] < 1) {
@@ -8833,7 +8873,7 @@ function buildRubatoMap(){
   }
   aTempoReset(mult, wf, popBreath);   // 譜上的 a tempo:一下回到原速(ATEMPO)
   if (popBreath) popPushApply(mult, wf);   // 非古典:漸強處往前推(時間剛好抵消,見 POP_PUSH)
-  if (popBreath && !nnFlowOn()) popMicroTiming(mult, wf);   // 非古典:快速音型的拍內鬆緊(每拍總長不變,見 POP_MICRO)
+  if (popBreath && !popLineOn() && !nnFlowOn()) popMicroTiming(mult, wf);   // 非古典:快速音型的拍內鬆緊(每拍總長不變,見 POP_MICRO)
   rubatoMap = warpMapFrom(mult);
 }
 
@@ -12270,7 +12310,7 @@ return { pedalFeatures, loadPedal, pedalRun };
    右手平均沒比左手大 3.5(hands,真人最少的一成);超過的部分收掉六成(keep 0.4)。真人範圍內不動——左右手比例、和弦裡誰大聲,網路已經從真人學到了,規則再壓一次反而聽得出來。
    後面所有保護(導歌往上、段落銜接、副歌不變小、開頭/安靜處下限、伴奏和弦不突出、低音、重音、右手比左手大聲)照舊。
    網路用原調的音高、譜上寫的速度,所以移調、改速度滑桿不會改變演奏。目前預設關閉(使用者 2026-12-23:「先放上去,但預設關閉」),網址加 ?nn=1 才用;程式裡用 window.NN_PERF_OVERRIDE({ on:true }) */
-const NN_PERF = Object.assign({ on: false, scale: 8.5, within: 1, line: 1, lineTop: 99, hands: 3.5, onTop: -14, bassOct: 10, accUp: 9, accDown: 11, keep: 0.4, range: 0.6, bar: 0.75, barMarks: 0.35, tau: 1, tempo: 1, flowTries: 16, flowBlend: 0.8, flowLo: -0.15, flowHi: 0.09, flowRise: 0.05, flowSharp: 0.35, flowGain: [0.9, 0.8], onset: 1.2, onsetLevel: [0.1, 0.45], onsetGrid: 0, onsetEven: 0.05, runSec: [0.26, 0.4], onsetCap: 0.5, async: 1, asyncSpread: 1, asyncCap: 25, minNotes: 24 }, window.NN_PERF_OVERRIDE || {});
+const NN_PERF = Object.assign({ on: false, scale: 8.5, within: 1, line: 1, lineTop: 99, hands: 3.5, onTop: -14, bassOct: 10, accUp: 9, accDown: 11, keep: 0.4, range: 0.6, bar: 0.75, barMarks: 0.35, tau: 1, tempo: 1, flowTries: 1, flowBlend: 0, flowLo: -0.15, flowHi: 0.09, flowRise: 0.05, flowSharp: 0, flowGain: [1.2, 0], onset: 0, onsetLevel: [0.1, 0.45], onsetGrid: 0, onsetEven: 0.05, runSec: [0.26, 0.4], onsetCap: 0.5, async: 1, asyncSpread: 1, asyncCap: 25, minNotes: 24 }, window.NN_PERF_OVERRIDE || {});
 try { const q = new URLSearchParams(location.search).get("nn"); if (q === "0") NN_PERF.on = false; else if (q === "1") NN_PERF.on = true; } catch (e) {}
 let nnCache = null, nnModels = null;
 function nnOn(){ return NN_PERF.on && NN_VEL_MODEL && classicalProbInfo().p < 0.5; }
@@ -12388,7 +12428,7 @@ function nnFlowScore(){
   for (let i = 0; i <= L; i++) y[i] = y0[i] + X.flowSharp * (y0[i] - (y0[Math.max(0, i - 1)] + y0[i] + y0[Math.min(L, i + 1)]) / 3);
   for (let i = 0; i < y.length; i++) y[i] = Math.max(X.flowLo, Math.min(X.flowHi, y[i]));
   for (let i = 1; i < y.length; i++) y[i] = Math.min(y[i], y[i - 1] + X.flowRise);
-  const e = NNP.flowOnsets(nnModels.flow, Q, P, Z, c.felt, t, c.bpb === 3 ? 36 : 48, X.onsetLevel, 1, 1, X.onsetGrid);
+  const e = X.onset > 0 && NNP.flowOnsets(nnModels.flow, Q, P, Z, c.felt, t, c.bpb === 3 ? 36 : 48, X.onsetLevel, 1, 1, X.onsetGrid);
   return c.flow = { t, e, q: Q, order: o };
 }
 function nnTempoMult(scale){
@@ -13947,11 +13987,12 @@ function computePianoDynamics(){
   if (!nnAsync) pianoVelocityAsync(multiStaff);
   pianoWideChordRoll(multiStaff, nnAsync);
   const nnFlow = pop && nnOn() && nnApplyOnsets();   // 演奏網路開著:每個起音早一點、晚一點由網路決定(NN_FLOW_MODEL),規則的漂移與律動感不用
-  if (pop && !nnFlow) pianoHandDrift(multiStaff && !nnAsync);
+  if (pop && !nnFlow && !popLineOn()) pianoHandDrift(multiStaff && !nnAsync);
   if (pop && !nnAsync) popChordSpread(multiStaff);
-  if (pop && !nnFlow) popGroove();
+  if (pop && !nnFlow && !popLineOn()) popGroove();
   if (pop) popStaccatoRun(multiStaff);
   if (pop) popBassOnTime(multiStaff);
+  if (pop && popLineOn() && !nnFlow) popOnLine(multiStaff);   // 旋律準準落在快慢線上,兩手固定錯開(POP_LINE)
   for (const x of pn) delete x.n._v0, delete x.n._accDb, delete x.n._momDb, delete x.n._role, delete x.n._secF, delete x.n._lvl;
 }
 
