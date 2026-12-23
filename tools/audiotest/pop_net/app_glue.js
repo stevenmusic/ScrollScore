@@ -6,7 +6,7 @@
    右手平均沒比左手大 3.5(hands,真人最少的一成);超過的部分收掉六成(keep 0.4)。真人範圍內不動——左右手比例、和弦裡誰大聲,網路已經從真人學到了,規則再壓一次反而聽得出來。
    後面所有保護(導歌往上、段落銜接、副歌不變小、開頭/安靜處下限、伴奏和弦不突出、低音、重音、右手比左手大聲)照舊。
    網路用原調的音高、譜上寫的速度,所以移調、改速度滑桿不會改變演奏。目前預設關閉(使用者 2026-12-23:「先放上去,但預設關閉」),網址加 ?nn=1 才用;程式裡用 window.NN_PERF_OVERRIDE({ on:true }) */
-const NN_PERF = Object.assign({ on: false, scale: 8.5, within: 1, line: 1, lineTop: 99, hands: 3.5, onTop: -14, bassOct: 10, accUp: 9, accDown: 11, keep: 0.4, range: 0.6, bar: 0.75, barMarks: 0.35, tau: 1, tempo: 1, flowTries: 16, flowBlend: 0.8, flowLo: -0.15, flowHi: 0.09, flowRise: 0.05, flowSharp: 0.7, onset: 1, onsetLevel: 0.8, onsetGrid: 0, onsetRun: 0.25, runSec: [0.26, 0.4], onsetCap: 0.2, async: 1, asyncSpread: 1, asyncCap: 25, minNotes: 24 }, window.NN_PERF_OVERRIDE || {});
+const NN_PERF = Object.assign({ on: false, scale: 8.5, within: 1, line: 1, lineTop: 99, hands: 3.5, onTop: -14, bassOct: 10, accUp: 9, accDown: 11, keep: 0.4, range: 0.6, bar: 0.75, barMarks: 0.35, tau: 1, tempo: 1, flowTries: 16, flowBlend: 0.8, flowLo: -0.15, flowHi: 0.09, flowRise: 0.05, flowSharp: 0.35, flowGain: [0.9, 0.8], onset: 1.2, onsetLevel: [0.1, 0.45], onsetGrid: 0, onsetEven: 0.05, runSec: [0.26, 0.4], onsetCap: 0.5, async: 1, asyncSpread: 1, asyncCap: 25, minNotes: 24 }, window.NN_PERF_OVERRIDE || {});
 try { const q = new URLSearchParams(location.search).get("nn"); if (q === "0") NN_PERF.on = false; else if (q === "1") NN_PERF.on = true; } catch (e) {}
 let nnCache = null, nnModels = null;
 function nnOn(){ return NN_PERF.on && NN_VEL_MODEL && classicalProbInfo().p < 0.5; }
@@ -117,7 +117,9 @@ function nnFlowScore(){
   if (!nnModels.flow) nnModels.flow = NNP.loadFlow(NN_FLOW_MODEL);
   const N = c.notes, q = N.map(x => Math.round(x.fq)), p = N.map(x => x.p), X = NN_PERF;
   const o = q.map((_, i) => i).sort((a, b) => q[a] - q[b] || p[a] - p[b]), at = a => o.map(i => a[i]), Q = at(q), P = at(p), Z = at(c.z);
-  const t = NNP.flowTempo(nnModels.flow, Q, P, Z, c.felt, c.bpb, X.flowTries, X.flowBlend, 1, 1), y0 = Array.from(t.y), L = y0.length - 1, y = t.y;
+  const seed = NNP.flowSongSeed(Q), t = NNP.flowTempo(nnModels.flow, Q, P, Z, c.felt, c.bpb, X.flowTries, X.flowBlend, 1, seed), y = t.y, L = y.length - 1;
+  // flowGain [整體, 每首差多少]:真人有的歌很穩、有的歌很自由;每首歌抽一個自己的自由程度(同一首永遠一樣),最自由不超過一個標準差,免得忽快忽慢
+  const free = X.flowGain[0] * Math.exp(X.flowGain[1] * Math.max(-2, Math.min(1, NNP.flowGauss(seed + 7)))), y0 = Array.from(y, v => v * free);
   // flowSharp:訓練資料的速度是從錄音「擬合」出來的,本來就被抹平一次,App 彈出來再被抹平一次 → 先把半小節之間的差別放大一點補回來
   for (let i = 0; i <= L; i++) y[i] = y0[i] + X.flowSharp * (y0[i] - (y0[Math.max(0, i - 1)] + y0[i] + y0[Math.min(L, i + 1)]) / 3);
   for (let i = 0; i < y.length; i++) y[i] = Math.max(X.flowLo, Math.min(X.flowHi, y[i]));
@@ -136,18 +138,17 @@ function nnTempoMult(scale){
     return Math.exp(scale * NN_PERF.tempo * (at(y, i) * (1 - f) + at(y, i + 1) * f));
   });
 }
-// 每個起音早一點、晚一點(兩手一起移,單位秒)。連續等距的快速音(每個音 ≤ runSec[0] 秒)只取 onsetRun 倍:使用者要十六分音符平均;
+// 每個起音早一點、晚一點(兩手一起移,單位秒)。連續等距的快速音(每個音 ≤ runSec[0] 秒,到 runSec[1] 慢慢放開)相鄰兩個間隔最多差 onsetEven:使用者要十六分音符平均;
 // 最多移到前後間隔的 onsetCap 倍;彈性速度關掉時不套用;播放速度調快時等比例縮小
 function nnFlowOn(){ return NN_PERF.on && classicalProbInfo().p < 0.5 && NN_PERF.onset > 0 && nnScore().ok; }   // 起音早晚由網路決定時,規則的拍內鬆緊(POP_MICRO)、律動感(POP_GROOVE)不用
 function nnApplyOnsets(){
   const X = NN_PERF, c = nnScore(); if (!c.ok || !(X.onset > 0) || !rubatoEnabled()) return false;
-  const { e, q, order } = nnFlowScore(), S = e.start, u = 5 / c.felt, fast = Math.min(1, c.qpm / Math.max(1, bpm()));
-  S.forEach((a, k) => {
-    const pr = k ? (q[a] - q[S[k - 1]]) * u : 9, nx = k + 1 < S.length ? (q[S[k + 1]] - q[a]) * u : 9, z = Math.min(pr, nx);
-    const even = Math.abs(pr - nx) < 1e-6 || (k > 1 && Math.abs(pr - (q[S[k - 1]] - q[S[k - 2]]) * u) < 1e-6) || (k + 2 < S.length && Math.abs(nx - (q[S[k + 2]] - q[S[k + 1]]) * u) < 1e-6);
-    const r = even ? X.onsetRun + (1 - X.onsetRun) * Math.max(0, Math.min(1, (z - X.runSec[0]) / (X.runSec[1] - X.runSec[0]))) : 1;
-    const d = fast * Math.max(-X.onsetCap * z, Math.min(X.onsetCap * z, X.onset * r * e.dt[k]));
-    for (let i = a; i < (k + 1 < S.length ? S[k + 1] : q.length); i++) for (const n of c.notes[order[i]].refs) n.pdt = (n.pdt || 0) + d;
-  });
+  const { e, q, order } = nnFlowScore(), S = e.start, u = 5 / c.felt, fast = Math.min(1, c.qpm / Math.max(1, bpm())), L = S.length;
+  const gap = k => k > 0 && k < L ? (q[S[k]] - q[S[k - 1]]) * u : 9, near = S.map((_, k) => Math.min(gap(k), gap(k + 1)));
+  const d = Array.from(e.dt, (x, k) => Math.max(-X.onsetCap * near[k], Math.min(X.onsetCap * near[k], X.onset * x)));
+  // 快速等距的音:這個音離「前後兩個音的正中間」最多多少,換算成相鄰兩個間隔最多差 onsetEven。慢慢推移照樣留著,只收掉一長一短
+  const lim = near.map((z, k) => Math.abs(gap(k) - gap(k + 1)) < 1e-6 && z < X.runSec[1] ? X.onsetEven * z / 2 * (1 + 7 * Math.max(0, (z - X.runSec[0]) / (X.runSec[1] - X.runSec[0]))) : 0);
+  for (let t = 0; t < 12; t++) for (let k = 1 + t % 2; k < L - 1; k += 2) if (lim[k]) { const m = (d[k - 1] + d[k + 1]) / 2; d[k] = m + Math.max(-lim[k], Math.min(lim[k], d[k] - m)); }
+  S.forEach((a, k) => { for (let i = a; i < (k + 1 < L ? S[k + 1] : q.length); i++) for (const n of c.notes[order[i]].refs) n.pdt = (n.pdt || 0) + fast * d[k]; });
   return true;
 }

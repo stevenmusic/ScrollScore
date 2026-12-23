@@ -21,6 +21,10 @@ function fBeatVel(q,p,z,b0,nb){
   let l=[0,0,0];return S.map(s=>l=s[1]?[s[0]/s[1],z[s[2]],z[s[3]]]:l)}
 const fStd=z=>{const n=z.length,m=z.reduce((a,b)=>a+b,0)/n,d=Math.sqrt(z.reduce((a,b)=>a+(b-m)**2,0)/n)+1e-6;return Array.from(z,x=>(x-m)/d)};
 const fPick=(o,K,nets,u)=>{let k=0;const n=o.length;while(k<n-1&&u>=o[k][0])u-=o[k++][0];return k};
+// 每首歌自己的亂數種子:只看音符之間的時間,同一份譜永遠一樣、移調也一樣
+export function flowSongSeed(q){let s=q.length|0;for(let i=1;i<q.length;i++)s=(Math.imul(s,31)+Math.round(q[i])-Math.round(q[0]))|0;return s}
+// 常態亂數一個
+export function flowGauss(seed){const r=mulberry32(seed);return Math.sqrt(-2*Math.log(1-r()))*Math.cos(2*Math.PI*r())}
 export function flowTempo(M,q,p,vel,bpm,bpb=4,S=16,blend=.8,tau=1,seed=1){
   q=Array.from(q,Math.round);const z=fStd(vel),{X:F,b0}=tempoFeatures(q,p,bpm,bpb),nb=F.length,len=bpb===3?3:2,s0=fMod(-b0,len),n=Math.max(1,Math.floor((nb-s0)/len)),V=fBeatVel(q,p,z,b0,nb),X=[],A=M.J.tempo,nets=M.tempo;
   const W=Array.from({length:n},()=>new Set()),at=t=>Math.min(Math.floor((Math.floor(t/12)-b0-s0)/len),n-1);
@@ -51,6 +55,9 @@ export function flowOnsets(M,q,p,vel,bpm,T,barLen=48,level=0,tau=1,seed=1,grid=0
   for(let k=0;k<G;k++){const o=g[k],ab=u[k]+b0*12,s12=fMod(ab,12),b4=Math.floor(fMod(ab,barLen)/12),a=ip(k),e=ix(k),pt=k?g[k-1].top:o.top,nt=k<G-1?g[k+1].top:o.top;let k4=0;for(let b=Math.max(bt[k]-2,0);b<Math.min(bt[k]+3,nb);b++)k4+=cnt[b];
     const dv=k?o.vm-g[k-1].vm:0,f=[L(a),L(e),L(k?ip(k-1):48),L(k<G-1?ix(k+1):48),L(next[k]),L(prev[k]),Math.log2((e+1)/(a+1))/2,o.n/4-.7,o.nl/3-.4,(o.top-o.bot)/24-.7,o.top/12-6,o.bot/12-4,c24(o.top-pt)/12,c24(nt-o.top)/12,c24(o.bot-(k?g[k-1].bot:o.bot))/12,o.top>=60?1:0,k4/5/3-1,Math.log2(bpm/90),rep(k,barLen),rep(k,4*barLen),o.bot<48?1:0,o.nl>=2?1:0,k&&o.top===pt?1:0,Math.log2(Math.max(20,a*sec*1000)/250)/2,Math.log2(Math.max(20,e*sec*1000)/250)/2,Math.min(rl[k],16)/8,Math.min(rr[k],16)/8,u[G-1]-u[k]<96?1:0,Math.exp(-u[k]/48),...[0,2,3,4,6,8,9,10].map(v=>s12===v?1:0),...[0,1,2,3].map(v=>b4===v?1:0),[1,5,7,11].includes(s12)?1:0];
     X.push([...f,o.vm,o.vt,dv,(k<G-1?g[k+1].vm:0)-o.vm,1,level])}
+  // level 給 [加多少, 每首差多少]:先從樂譜猜這首歌通常彈得多緊多鬆(A.habit:每個特徵的平均與標準差),再抽這首歌自己的鬆緊(同一首歌、同一份譜永遠一樣;移調不變)
+  if(Array.isArray(level)){let v=A.habit.b;for(let i=0;i<42;i++){let m=0,w=0;for(const x of X)m+=x[i]/G;for(const x of X)w+=(x[i]-m)**2/G;v+=A.habit.w[i]*m+A.habit.w[42+i]*Math.sqrt(w)}
+    level=fClip(v+level[0]+level[1]*flowGauss(flowSongSeed(q)),-1.2,.6);for(const x of X)x[x.length-1]=level}
   // 同一個位置、最像的前面那一小節:上次在這裡是早還是晚
   const bars=new Map();u.forEach((a,k)=>{const ab=a+b0*12,b=Math.floor(ab/barLen);if(!bars.has(b))bars.set(b,new Map());bars.get(b).set(fMod(ab,barLen),k)});const ks=[...bars.keys()].sort((a,b)=>a-b),m=new Int32Array(G).fill(-1),sim=new Float32Array(G);
   ks.forEach((b,j)=>{const A1=bars.get(b);let bs=0,bh=null;for(let h=0;h<j;h++){const B1=bars.get(ks[h]);let c=0,r=0;for(const[s,k]of A1)if(B1.has(s)){r++;if(g[B1.get(s)].top===g[k].top)c++}const w=A1.size+B1.size,v=c/Math.max(1,w-c)+.5*r/Math.max(1,w-r);if(v>=bs){bs=v;bh=B1}}if(bh&&bs>.3)for(const[s,k]of A1)if(bh.has(s)){m[k]=bh.get(s);sim[k]=bs/1.5}});
@@ -58,5 +65,5 @@ export function flowOnsets(M,q,p,vel,bpm,T,barLen=48,level=0,tau=1,seed=1,grid=0
   for(let t=0;t<G;t++){const H=new Array(10).fill(0),j=m[t],s=fMod(u[t]+b0*12,barLen),e=sl.get(s)||[0,0];sl.set(s,e);for(let k=0;k<4;k++)if(t>k)H[k]=hs[t-1-k];if(j>=0){H[4]=hs[j];if(j)H[5]=hs[j-1]}H[6]=sim[t];H[7]=e[0]/(e[1]+3);H[8]=Math.log1p(e[1])/3;H[9]=v-1.5;
     const o=[];let mu=0;nets.forEach((N,a)=>{const r=fStep(N,[...E[a].h[t],...H],h[a]),K=r.length/3;for(let k=0;k<K;k++){const w=r[k]/nets.length;o.push([w,r[K+k],fSoft(r[2*K+k]-1.2+2*k/(K-1))+.05]);mu+=w*r[K+k]}});
     const c=o[fPick(o,0,0,rnd())],U=.02+.96*rnd(),x=fClip(mu+tau*(c[1]+c[2]*Math.log(U/(1-U))-mu),-9,9);out[t]=x*.01;hs[t]=x+(Q>0?Q*(rnd()+rnd())*2-2*Q:0);e[0]+=hs[t];e[1]++;v+=.02*(Math.abs(hs[t])-v)}
-  return{start:st.slice(0,G),dt:out,X,m,sim}}
+  return{start:st.slice(0,G),dt:out,X,m,sim,level}}
 export function loadFlow(J){return{J,tempo:loadTiming({nets:J.tempo.nets}).nets,onset:loadTiming({nets:J.onset.nets}).nets}}
