@@ -15037,6 +15037,55 @@ function compactKeyTone(b, key, pedal){
   }
   return b;
 }
+/* 300 Grand Compact 逐鍵音色(使用者 2026-12-24「針對300 grand持續修正這幾個類別」的中頻;只用在 isCompactPiano):
+   量他電腦上真實的 2,102 個琴音(左右對齊、逐鍵修正之後),踩/不踩踏板兩套錄音同樣的鍵都偏亮或偏暗(相關 0.85)——是這台琴/麥克風位置,不是單次錄音的誤差。
+   F#4、D6、A6、C7 偏暗,E4、B4、C5、C#6、D#6 偏亮;D#5、F6 太集中在中間;有幾個鍵的長音比鄰鍵早 1~2 秒就變小聲(B4、C#5、D5)。
+   每個鍵四個 dB:高頻架(max(1500, 3.5×f0) 以上)、左右差(250 Hz 以上的 side,左+右完全不變;只在「左右對齊」開著時)、
+   起音後 1.5 秒與 3.5 秒的音量(0.3 秒前不動,起音完全照原樣)。跟左右鍵平滑趨勢的差修一半,小差異不動、有上限。
+   一個字母 = 一個鍵(m = 0,每格 0.5 dB),從 21 起;C4 不踩踏板不動。重算:tools/audiotest/compact/tone.mjs → fit_tone.py */
+const COMPACT_TONEFIX = Object.assign({ hi: 1, side: 1, sustain: 1 }, window.COMPACT_TONEFIX_OVERRIDE || {});
+const compactToneFix = [
+ [
+  "mmmmmmmmmokjmkmmmoommlmmjpmmmnjmhrmqkmimmpmgmsmmimigojqmmnmmjmrngkgmoqomrmnsmmkmlmmmmmmm",
+  "mmmmmmmmmmmmmmmmmmmmmmmmmmnmmmnmommmmkmmtmmmmnmpljnllntmmmplmhorjrfmtmmmrqmnokmmmmmmmmmm",
+  "mmmmmmmlmmmmmmmommmmmmmmkmmmmpmmkmnmmhlmpmmmkmmmmlrmrrnpjmlmmrhjmomljmmkmpmpmmnmmmmmmmmm",
+  "mmmmomkjmmmmmmmmmlmmmommimmnmommlmmjmmmmmmmmmnmmmjnmmpmmjlkmmommmjmmmmsmmmmommmmmmmmmmmm",
+ ], [
+  "mmmnmnmmmnlkmmmmmmnmmmmmjmmmmminmomplmimmnmgmsmnilggmjomnmmmmmomjlgmornmrmmoomlmmmmmmmmm",
+  "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmlmmommmmimommlmmmmpklnkmmnomlpmoimjmnmmtmogrqkommmmmmmmmmmm",
+  "mmmmmmmmmmmmmmmmmmmmmmnmlmmmmommmmmmmklmnmmmmrmmlmpmmommlmmmmplmmmnmmmmmmmlmmmmmmmmmmmmm",
+  "mmmmmmmmmmmmmmmmmmmommmmlmmmlmnmmmmjmmlmmmmmpnmmmjmmmpmmmmlmmmmmilmmnoqnqmmmmmmmmmmmmmmm",
+ ]
+];
+function compactBright(b, key, pedal){
+  const i = key - 21, sr = b.sampleRate, T = compactToneFix[pedal ? 1 : 0], F = COMPACT_TONEFIX, n = b.length;
+  if (i < 0 || i > 87) return b;
+  const v = [F.hi, F.side, F.sustain, F.sustain].map((a, j) => (T[j].charCodeAt(i) - 109) / 2 * a);
+  const hs = (f, db) => {   // RBJ high shelf,S = 1
+    const A = Math.pow(10, db / 40), w = 2 * Math.PI * f / sr, c = Math.cos(w), q = Math.sin(w) * Math.SQRT1_2 * 2 * Math.sqrt(A), n0 = (A + 1) - (A - 1) * c + q;
+    return [A * ((A + 1) + (A - 1) * c + q) / n0, -2 * A * ((A - 1) + (A + 1) * c) / n0, A * ((A + 1) + (A - 1) * c - q) / n0, 2 * ((A - 1) - (A + 1) * c) / n0, ((A + 1) - (A - 1) * c - q) / n0];
+  };
+  const ch = Array.from({ length: b.numberOfChannels }, (_, c) => b.getChannelData(c)), fc = Math.max(1500, 3.5 * 440 * Math.pow(2, (key - 69) / 12));
+  if (v[0] && fc < sr * 0.4) {
+    const [b0, b1, b2, a1, a2] = hs(fc, v[0]);
+    for (const d of ch) { let x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (let k = 0; k < n; k++) { const x = d[k], y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; d[k] = y; } }
+  }
+  if (v[1] && ch.length === 2 && userPianoAlignAmt() > 0) {
+    const [b0, b1, b2, a1, a2] = hs(250, v[1]), [L, R] = ch; let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let k = 0; k < n; k++) { const x = (L[k] - R[k]) / 2, y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; const m = (L[k] + R[k]) / 2; L[k] = m + y; R[k] = m - y; }
+  }
+  if (v[2] || v[3]) {
+    let pk = 0; for (const d of ch) for (let k = 0; k < n; k++) pk = Math.max(pk, Math.abs(d[k]));
+    let on = 0; while (on < n && ch.every(d => Math.abs(d[on]) < 0.05 * pk)) on++;
+    const P = [[0.3, 0], [1.5, v[2]], [3.5, v[3]]].map(([t, db]) => [on + Math.round(t * sr), db]);   // 之後維持 3.5 秒的值
+    let g = 1, step = 1;
+    for (let j = 0, k = P[0][0]; j < 3 && k < n; j++) {
+      const e = j < 2 ? P[j + 1][0] : n; step = j < 2 ? Math.pow(10, (P[j + 1][1] - P[j][1]) / 20 / (e - P[j][0])) : 1;
+      for (; k < Math.min(e, n); k++) { for (const d of ch) d[k] *= g; g *= step; }
+    }
+  }
+  return b;
+}
 /* 錄音路徑 → 琴鍵、踏板(只有琴音;放鍵聲、共鳴、踏板聲不修)。整個音源算一次 */
 function compactKeyOf(U, path){
   if (!U.keyOf) { U.keyOf = new Map(); if (isCompactPiano(U)) for (const r of U.regions) if (r.trig === "attack" && !r.onCC && !r.onOther && !r.offset && r.lokey === r.hikey && !U.keyOf.has(r.path)) U.keyOf.set(r.path, [r.lokey, r.locc64 >= 64]); }
@@ -15833,7 +15882,7 @@ async function userPianoLoadNeeded(alive, quiet, U = userPiano){
     try {
       let b = await audioCtx.decodeAudioData(await f.arrayBuffer());
       userBufAlign(b, userPianoAlignAmt(), U);   // 左右對齊(設定;預設原始 = 不動)
-      { const kt = compactKeyOf(U, p); if (kt) compactKeyTone(b, kt[0], kt[1]); }   // 300 Grand Compact 逐鍵修正
+      { const kt = compactKeyOf(U, p); if (kt) compactBright(compactKeyTone(b, kt[0], kt[1]), kt[0], kt[1]); }   // 300 Grand Compact 逐鍵修正
       userBufEnv(b);
       if (trim) {
         const n = Math.min(b.length, Math.round(Math.max(2, trimSec(sec) * shrink) * b.sampleRate));

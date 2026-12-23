@@ -19,3 +19,4 @@
 
 ## 第三輪:中頻、亮度、左右寬度
 - `node tone.mjs <音源資料夾> <輸出資料夾>`:照 App 實際播放(左右對齊、逐鍵修正之後)量每個鍵的高頻比例、左右差、前四泛音、衰減。取代 `export_tone.mjs`:那個的亮度用半八度頻帶,71 以上每 6 個鍵跳一格(83、89、95 看起來偏暗是假的),左右差也是對齊之前的
+- `python3 fit_tone.py tone.txt`(tone.txt = `tone.mjs --nofix` 印的內容):算出 index.html 的 `compactToneFix`(亮度、左右差、1.5 秒與 3.5 秒音量,各修一半),stderr 印修正前後離鄰鍵超過 3 dB 的鍵數。不加 `--nofix` 再跑一次就是修正後的複測
