@@ -14963,6 +14963,44 @@ const compactVelocity = [
     [1.2,3.3,3.9,3.5,3.5,3.8,3.7,3.4,4.1,2.8,0.7]
   ] }
 ];
+/* 300 Grand Compact 逐鍵修正(使用者 2026-12-24:「持續調整我電腦上的音色」;只用在 isCompactPiano):
+   量他電腦上真實的 2,102 個琴音,相鄰琴鍵忽大忽小——多半是基音被麥克風位置/房間抵消或加強(E4、A4、C#6 基音少 6~11 dB,F4、F#4、C7 多 5~11 dB),
+   同一條旋律換一個音就突然變小或突出。每個鍵(21~108)、不踩/踩踏板各三個 dB:整體、基音(f0)、第 2 泛音(2f0)。
+   = 跟左右鍵平滑趨勢的差(12 層中位數)修掉四成~六成五,差 1~3 dB 以內不動、有上限,留著鋼琴本來的個性。
+   解碼時直接算進錄音(播放不多花 CPU);重算:tools/audiotest/compact/samples.mjs 的 keys.tsv → fit_keys.py */
+const COMPACT_KEYTONE = Object.assign({ amt: 1, q: 2.2 }, window.COMPACT_KEYTONE_OVERRIDE || {});
+const compactKeys = [
+  [[0,0,0,0,0,0.5,0,0,0,0,0,0,0,0,0,0,0,0,-0.5,-0.5,0,0,0,0,0.5,0,0,-0.5,0,-0.5,0,0.5,0.5,0,-0.5,-1,0,0,0,0,0.5,0,1,1,-1.5,-1,-1,0,1,0,0,1.5,0,0,-1,0,0,0,0,0.5,1,1,-1.5,0,4,0,1,0,-1,-0.5,-0.5,0.5,-2,0,-0.5,-4,0,0,1.5,-0.5,1,0.5,-0.5,0,0.5,-1,0.5,0],
+   [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-0.5,0,-1.5,-1,0,0,2.5,1,-0.5,0,-1.5,-2.5,1,0.5,0,-0.5,-0.5,0.5,1.5,2,1,-1.5,0,0,1,0,0,3.5,-2,-1.5,-1.5,-0.5,2,0,0,1,0,0,-0.5,0,0,0,0,0,0,0,-1,0,2.5,0,0,0,0,0,0,0.5,-1,0,0.5,-2.5,0,0,0.5,-0.5,0,0.5,-1.5,0,0,-1,0,0],
+   [0,0,0,0,0,0,0,0,0,0,0,0,0,0,-1,-1.5,0,0,0,0,0,0,0,0,1,0,0,0,0,-0.5,0,1.5,0.5,0,-0.5,-1.5,0,0,0,0,0,-1,0,0,1,0,0,1.5,0,3,0,0,0,-0.5,0,0,-2,-2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]],
+  [[0,0,0,0,0,0.5,0,0,0,0,0.5,0,0,0,0,0,0,0,-1,-1,0,0,0,0,0.5,0,-0.5,0,0,0,0.5,0,0,0,-0.5,-0.5,0,0,0,0,0,0.5,0.5,0.5,-1,-1.5,-0.5,-1,1.5,0,0,2,1.5,0,0,0,0,-0.5,0,0.5,0,0,0,0,1,0,1,-0.5,-1,-0.5,-1.5,1,-1.5,1,1,-2.5,-1,0,0.5,-0.5,0.5,0,-0.5,0,0.5,-0.5,0,0],
+   [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-0.5,0,-2,-1.5,3,0.5,1,0,-0.5,-1.5,-2,-0.5,-1.5,0.5,-0.5,0,0.5,0.5,2,1,0,-1.5,-0.5,-1.5,1,1,0,0.5,-2,-2,-1,-1,1,-0.5,0,0.5,0.5,0,-0.5,0,0,0,0,-0.5,0,0,0,0,0.5,0,0,0,-0.5,0,-0.5,0.5,0,0.5,0.5,-1.5,0,0,0.5,-0.5,0,0,-1.5,0,0,-1,0,0],
+   [0,0,0,0,0,0,0,0,0,0,0.5,0,0,0,-0.5,0,0,0,0,0,0,-0.5,0,0,1,0,0,0,0,0,0,0,0,0,-0.5,-1,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,-1,0,0,-2,-2.5,0,0,0,0,0.5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]]
+];
+function compactKeyTone(b, key, pedal){
+  const T = compactKeys[pedal ? 1 : 0], i = key - 21, A = COMPACT_KEYTONE.amt;
+  if (!(A > 0) || i < 0 || i > 87) return b;
+  const g = Math.pow(10, T[0][i] * A / 20), sr = b.sampleRate, f0 = 440 * Math.pow(2, (key - 69) / 12);
+  const eq = [[f0, T[1][i] * A], [2 * f0, T[2][i] * A]].filter(e => e[1] && e[0] < sr * 0.45).map(([f, db]) => {   // RBJ peaking
+    const a = Math.pow(10, db / 40), w = 2 * Math.PI * f / sr, al = Math.sin(w) / (2 * COMPACT_KEYTONE.q), c = -2 * Math.cos(w), n = 1 + al / a;
+    return [(1 + al * a) / n, c / n, (1 - al * a) / n, (1 - al / a) / n];
+  });
+  if (g === 1 && !eq.length) return b;
+  for (let ch = 0; ch < b.numberOfChannels; ch++) {
+    const d = b.getChannelData(ch), n = d.length;
+    if (g !== 1) for (let k = 0; k < n; k++) d[k] *= g;
+    for (const [b0, b1, b2, a2] of eq) {
+      let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+      for (let k = 0; k < n; k++) { const x = d[k], y = b0 * x + b1 * (x1 - y1) + b2 * x2 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; d[k] = y; }
+    }
+  }
+  return b;
+}
+/* 錄音路徑 → 琴鍵、踏板(只有琴音;放鍵聲、共鳴、踏板聲不修)。整個音源算一次 */
+function compactKeyOf(U, path){
+  if (!U.keyOf) { U.keyOf = new Map(); if (isCompactPiano(U)) for (const r of U.regions) if (r.trig === "attack" && !r.onCC && !r.onOther && !r.offset && r.lokey === r.hikey && !U.keyOf.has(r.path)) U.keyOf.set(r.path, [r.lokey, r.locc64 >= 64]); }
+  return U.keyOf.get(path);
+}
 function compactLayerGain(r, vel){
   if (r.onCC || r.lokey !== r.hikey || r.lokey < 21 || r.lokey > 108) return null;
   const { hi, steps } = compactVelocity[r.locc64 >= 64 ? 1 : 0];
@@ -15727,6 +15765,7 @@ async function userPianoLoadNeeded(alive, quiet, U = userPiano){
     try {
       let b = await audioCtx.decodeAudioData(await f.arrayBuffer());
       userBufAlign(b, userPianoAlignAmt(), U);   // 左右對齊(設定;預設原始 = 不動)
+      { const kt = compactKeyOf(U, p); if (kt) compactKeyTone(b, kt[0], kt[1]); }   // 300 Grand Compact 逐鍵修正
       userBufEnv(b);
       if (trim) {
         const n = Math.min(b.length, Math.round(Math.max(2, trimSec(sec) * shrink) * b.sampleRate));
