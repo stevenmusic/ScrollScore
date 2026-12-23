@@ -2584,6 +2584,7 @@ async function loadScoreFile(file){
     articMap = parsed.articMap;
     ornEntries = buildSortedEntries(parsed.ornMap || {});
     scoreSighs = parsed.sighs || [];
+    scoreTechMarks = parsed.techMarks || [];
     scoreLyrics = scoreLyricPhrases(xmlText);
     isDrumScore = parsed.isDrumScore;
     crossNoteheadEntries = {};
@@ -6152,6 +6153,26 @@ function parseXmlTimeline(xmlText){
     const staffOnsets = {}; // staffNum -> [{tWhole, durWhole, pcs:Set}], 給重複音型偵測用
     const articMap = {}; // tWhole(定點字串) -> {accent,strongAccent,staccato,staccatissimo,tenuto,detachedLegato,spiccato,softAccent,fermata}
     const arpMap = {}; // tWhole(定點字串) -> "up"/"down",分解和弦(琶音)標記
+    const techMarks = [], techOpen = {};
+    // 震音 / 滑奏 / 滑入:只收記譜時間、譜表、原調音高,播放時才決定怎麼彈(attachTechMarks、techNotePlan)
+    const techScan = (el, nt, at, dw, staff, isChord) => {
+      const m = midiFromNote(el); if (m == null) return;
+      const midi = Math.round(m), vE = el.getElementsByTagName("voice")[0], vk = staff + "|" + (vE ? vE.textContent.trim() : "1");
+      const tr = nt.getElementsByTagName("tremolo")[0], ty = tr && tr.getAttribute("type");
+      const marks = tr ? Math.max(1, Math.min(4, parseInt(tr.textContent, 10) || 3)) : 0;
+      if (tr && (!ty || ty === "single")) techMarks.push({ type: "trem1", t: at, staff, midi: [midi], marks });
+      else if (ty === "start") techOpen["t" + vk] = { type: "trem2", t: at, staff, midi: [midi], marks };
+      if (nt.getElementsByTagName("schleifer")[0]) techMarks.push({ type: "slide", t: at, staff, midi: [midi], down: [2, 1].map(k => { const P = [0, 2, 4, 5, 7, 9, 11].map(d => (d + keyFifths * 7 + 840) % 12); let p = midi, c = 0; while (c < k) if (P.includes((--p) % 12)) c++; return p - midi; }) });   // 調內下面兩個音
+      for (const g of [...nt.getElementsByTagName("glissando"), ...nt.getElementsByTagName("slide")]) {
+        const key = "g" + staff + "|" + g.tagName + (g.getAttribute("number") || "1");
+        if (g.getAttribute("type") === "start") techOpen[key] = { type: "gliss", t: at, staff, midi: [midi], line: g.getAttribute("line-type") || "" };
+        else if (g.getAttribute("type") === "stop" && techOpen[key]) { const k = techOpen[key]; delete techOpen[key]; if (at > k.t + 1e-6 && Math.abs(midi - k.midi[0]) > 2) techMarks.push(Object.assign(k, { t2: at, midi2: midi })); }
+      }
+      if (ty === "stop" && techOpen["t" + vk]) { const k = techOpen["t" + vk]; delete techOpen["t" + vk]; if (at > k.t + 1e-6) techMarks.push(Object.assign(k, { t2: at, end: at + dw, midi2: [midi], vk })); }
+    };
+    // 震音的和弦其他音沒有自己的記號:跟著和弦第一個音
+    const techChord = (el, at, staff) => { const m = midiFromNote(el); if (m == null) return; const midi = Math.round(m);
+      for (const k of [...techMarks, ...Object.values(techOpen)]) if (/^trem/.test(k.type) && k.staff === staff) { if (Math.abs(k.t - at) < 1e-6 && !k.midi.includes(midi)) k.midi.push(midi); else if (k.t2 != null && Math.abs(k.t2 - at) < 1e-6 && !k.midi2.includes(midi)) k.midi2.push(midi); } };
     const guitarTechMap = {}; // tWhole(定點字串) -> {tremolo,glissando,hammerPull,harmonic,pizzicato,bendAlter,bendRelease}
     const wavyLineStarts = {};
     const outWavyLines = []; // 抖音(vibrato)範圍,用連續波浪線(wavy-line)標示
@@ -6332,6 +6353,7 @@ function parseXmlTimeline(xmlText){
             }
             if (step && !isNaN(oct)) measAcc[staffNumEarly + step.trim() + oct] = alt;   // 臨時記號只在同一譜表、同一八度有效
           }
+          if (isChord && !isGrace) techChord(child, noteCursor, staffNumEarly);
           const techFlags = {}; // 吉他技法標記,宣告在外層才能讓沒有<notations>的音符也套用悶音(見下方 pizzicato 判斷)
           if (notations) {
             for (const s of Array.from(notations.getElementsByTagName("slur"))) {
@@ -6407,6 +6429,7 @@ function parseXmlTimeline(xmlText){
                 }
               }
             }
+            if (!isGrace) techScan(child, notations, noteCursor, durWhole, staffNumEarly, isChord);   // 鋼琴的震音、滑奏、滑入(scoreTechMarks)
             // 滑音(glissando)或吉他慣用的滑指記譜(slide),兩種記譜方式對應同一種演奏效果,都當滑音處理
             const glissStartEl = Array.from(notations.getElementsByTagName("glissando"))
               .concat(Array.from(notations.getElementsByTagName("slide")))
@@ -6479,7 +6502,7 @@ function parseXmlTimeline(xmlText){
     }));
     // 兩音圓滑線:頭尾之間這個聲部沒有別的音
     const sighs = sighCand.filter(c => !(voiceOnsets.get(c.vKey) || []).some(t => t > c.t1 + 1e-6 && t < c.t2 - 1e-6)).map(c => ({ staff: c.staff, t1: c.t1, t2: c.t2 }));
-    return { swingMarks, sighs, ornMap, slurRanges: outSlurs, pedalRanges: outPedals, repeatRanges, articMap, arpMap, soundTempo, metronomeDisplay, timeSig, isDrumScore, crossNoteheadMap, ghostNoteheadMap, dynMarks, dynOffsets, chokeTimes, tempoWords, tempoSpans, sections, fermataWords, wedges, measureRanges, guitarTechMap, vibratoRanges: outWavyLines, scoreTitle };
+    return { swingMarks, sighs, techMarks, ornMap, slurRanges: outSlurs, pedalRanges: outPedals, repeatRanges, articMap, arpMap, soundTempo, metronomeDisplay, timeSig, isDrumScore, crossNoteheadMap, ghostNoteheadMap, dynMarks, dynOffsets, chokeTimes, tempoWords, tempoSpans, sections, fermataWords, wedges, measureRanges, guitarTechMap, vibratoRanges: outWavyLines, scoreTitle };
   } catch (e) {
     console.error("讀取踏板/圓滑線資訊失敗:", e);
     return { slurRanges: [], pedalRanges: [], repeatRanges: [], articMap: {}, arpMap: {}, soundTempo: null, metronomeDisplay: null, timeSig: null, isDrumScore: false, crossNoteheadMap: {}, measureRanges: [], guitarTechMap: {}, vibratoRanges: [], scoreTitle: null };
@@ -7772,6 +7795,7 @@ function buildTimeline(){
   }
   applyFermataWords();
   computeLeftHandHolds(chordSegs);
+  attachTechMarks();   // 譜上的震音、滑奏、滑入
   // 滑音(glissando/slide)的目標音高要等所有事件都建好才能查「下一個音」,這裡統一補上;
   // 古典吉他滑音幾乎都是單音旋律線的動作,只在前後都恰好是單音符時才套用,避免和絃裡誤判
   for (let i = 0; i < events.length; i++) {
@@ -10575,10 +10599,11 @@ function scheduleEventNotes(ev, t, base, calib, isGuitar, live, st){
   const nnPed = !!ev.nnPedal && !isGuitar;   // 踏板網路決定的踏板(NN_PEDAL):當成真的踩著;斷音類不踩(照斷音收)
   const harmonyEndSec = ev.harmonyEndWhole != null ? base + posToSec(ev.harmonyEndWhole, calib) + (ev.pedalChange && !isGuitar ? PEDAL_CHANGE.lag : 0) : null;
   const tech = (isGuitar && ev.guitarTech) ? Object.assign({}, ev.guitarTech, { vibrato: ev.vibrato }) : (isGuitar && ev.vibrato ? { vibrato: true } : null);
-  const mando = isGuitar && currentInstrument() === "mandolin";
+  const mando = isGuitar && currentInstrument() === "mandolin", techOn = !isGuitar && currentInstrument() === "piano";
   const compact = !isGuitar && userPianoActive() && USER_PIANO.raw && isCompactPiano(userPiano);
   const catchPedal = compact && pedalRanges.length;
   const balance = compact ? compactChordBalance(ev, userPiano) : null;
+  let techPlan = null;
   for (const n of ev.notes) {
     try {
       const rollT = computeArpNoteOffsetSec(ev, n, t, calib);
@@ -10592,6 +10617,12 @@ function scheduleEventNotes(ev, t, base, calib, isGuitar, live, st){
       const noteTech = (isGuitar && n.glissTargetFreq != null) ? Object.assign({}, tech, { glissTargetFreq: n.glissTargetFreq }) : tech;
       // 人性化的時間偏移可能是負的(提早一點點):第一拍剛好在 currentTime 時會變成過去的時間而整個被丟掉,所以不早於現在
       if (n.drum) { const h = humanizeDrumHit(ev, n), w = Math.max(now, base + t + rollT + h.dt); scheduleDrum(n.key, w, h, n.choke ? drumChokeAt(w, durSec) : null); }
+      else if (techOn && n.tplay && !n.graces && !n.orn && (techPlan = techNotePlan(n, durSec, ev, calib))) {
+        // 譜上寫的震音、滑奏、滑入(POP_TECH.play):拆成好幾個音依序彈
+        const w0 = base + t + rollT + (n.pdt || 0), art = n.artic !== undefined ? n.artic : ev.artic, ped = ev.pedalOn || (nnPed && !isShortArtic(art)), end = techPlan.length - 1;
+        techPlan.forEach((p, k) => scheduleNote(n.freq * Math.pow(2, p.dm / 12), Math.max(now, w0 + p.t), p.len, ev.legato, ped, chordAnchors, k === end || ped ? noteHarmonyEndSec : null, null, null, n.staff,
+          n.pvel == null ? null : Math.max(8, Math.min(124, n.pvel * p.vm)), { autoPedal: n.autoPedal }));
+      }
       else if (n.graces || n.orn) {
         // 倚音/裝飾音:拆成好幾個音依序彈(graceOrnamentPlan),最後一個是主音(帶原本的演奏記號、和聲延長、換氣/圓滑)
         const w0 = base + t + rollT + ((isGuitar ? n.gdt : n.pdt) || 0), vel = isGuitar ? n.gvel : n.pvel, art = n.artic !== undefined ? n.artic : ev.artic;
@@ -12771,6 +12802,227 @@ function loadFlow(J){return{J,tempo:loadTiming({nets:J.tempo.nets}).nets,onset:l
 return { loadModel, perform, mulberry32, loadTiming, asynchrony, loadFlow, flowTempo, flowOnsets, flowSongSeed, flowGauss };
 })();
 /* NN_PERF 結束 */
+/* 真人鋼琴技巧(POP_TECH / popTechniques,使用者 2026-12-24:「頑固低音、voicing line、旋律線條,rubato,以及模擬真人rotation。全部真人會用到的技巧你都要能做出來」;
+   只在演奏網路開著時(?nn=1)用,網站預設、古典、鼓都不經過)。先拿 1336 首 Pop1K7 真人翻彈跟 App 比約 40 種彈法(tools/audiotest/pop_net/train/tech/),
+   和弦上下比例、音階漸強、反拍、重複音、大跳…網路已經跟真人差不多的不動,只補量出來方向不對或聽不出來的,全部看樂譜的音型判斷:
+   ① 手腕旋轉 rot:同一手等距單音一高一低來回(碎八度、分解和弦擺動、震音型,≥ minNotes 個、每步 ≥ minStep 半音)。真人高音那側比較重
+      (右手小指 +5、左手拇指 +2,落在拍上時差更多),網路的左手卻是低音那側重。兩側的差固定、每一圈一樣(前臂一圈一個動作,不是每根手指各打各的)
+   ② 頑固低音 ost:伴奏手同一個節奏與走向在前後 win 小節內出現 ≥ minBars 次。每一輪照同一個輕重輪廓彈(這個位置的平均),
+      逐音的零星起伏只留 keep;每小節整體大小照舊跟著段落走,所以是「穩住的底」慢慢推,不是機械複製。
+      左手的頑固低音比同一小節旋律輕超過 gap 時整小節補回來(最多 lift):真人輕 7.7(四分位 6.1~9.1),網路輕 11.6,音型聽不清楚
+   ③ 聲部線條 line:藏在和弦裡、不是旋律的一個聲部連續級進(同方向 ≥ minLen 個、等間隔,例如 C–B–B♭–A 下行低音/內聲部)。比旁邊的伴奏音突出 lift、
+      照走向一路漸強(往上)/漸弱(往下)slope;旋律同時在響時最多到旋律 − under,不搶旋律。
+      真人平均只突出 1~2(聽不出來),lift 取真人裡比較明顯的四分之一
+   力度不碰的:譜上力度記號(_lvl)、重音(之後才加)、旋律音本身 */
+const POP_TECH = (() => {
+  const o = window.POP_TECH_OVERRIDE || {}, D = {
+    on: true,
+    rot: { on: true, minNotes: 6, minStep: 3, right: [5, 2], left: [4, 1], keep: 0.5, max: 4 },   // right/left:高 − 低 目標 [高音在拍上, 低音在拍上]
+    ost: { on: true, win: 4, minBars: 3, minOnsets: 4, keep: 0.45, max: 6, gap: 9, lift: 3 },
+    line: { on: true, minLen: 4, maxGap: 1, lift: 5, slope: 0.8, under: 3, max: 8 },
+    play: { on: true, trem: 0.07, tremVel: 0.86, gliss: 0.045, glissVel: 0.72, slide: 0.055 },   // 譜上寫的震音、滑奏、滑入怎麼彈(見 techNotePlan)
+  };
+  for (const k in D) if (typeof D[k] === "object") D[k] = Object.assign(D[k], o[k]); else if (o[k] !== undefined) D[k] = o[k];
+  return D;
+})();
+// 每一手依時間排好的起音:{ ev, t, bar, pos, ns(低 → 高), h }
+function techHands(multiStaff){
+  const by = {};
+  for (const ev of events) {
+    const g = {};
+    for (const n of ev.notes) if (!n.drum && n.freq && n.pvel != null) { const h = multiStaff ? (n.staff || 1) : 1; (g[h] = g[h] || []).push(n); }
+    for (const h in g) (by[h] = by[h] || []).push({ ev, t: ev.tWhole, bar: ev.mIdx, pos: ev.barPos || 0, ns: g[h].sort((a, b) => a.freq - b.freq), h: +h });
+  }
+  return by;
+}
+const techMidi = n => Math.round(freqToMidi(n.freq)) - (transposeSemitones || 0);
+const techClamp = v => Math.max(8, Math.min(124, v));
+function popTechniques(multiStaff){
+  const X = POP_TECH; if (!X.on || !nnActive()) return null;
+  const hands = techHands(multiStaff), rep = { ost: 0, rot: 0, line: 0 };
+  // 順序:先把反覆音型的輪廓穩住,再加旋轉的兩側輕重,最後才讓線條浮出來(線條不會被前兩項磨平)
+  if (X.ost.on) for (const h in hands) rep.ost += techOstinato(hands[h], X.ost, multiStaff && +h > 1 ? techMelodyBars(hands) : null);
+  if (X.rot.on) for (const h in hands) rep.rot += techRotation(hands[h], X.rot, multiStaff && +h > 1);
+  if (X.line.on) rep.line = techLines(hands, X.line);
+  return rep;
+}
+function techMelodyBars(hands){   // 每小節旋律音平均(扣掉譜上力度記號)
+  const m = new Map();
+  for (const h in hands) for (const s of hands[h]) for (const n of s.ns) if (n.pmel) { const a = m.get(s.bar) || [0, 0]; a[0] += n.pvel - (n._lvl || 0); a[1]++; m.set(s.bar, a); }
+  for (const [k, a] of m) m.set(k, a[1] >= 2 ? a[0] / a[1] : null);
+  return m;
+}
+function techOstinato(S, X, mel){
+  const bars = new Map();
+  for (const s of S) { const ns = s.ns.filter(n => !n.pmel); if (!ns.length || s.bar == null) continue; let b = bars.get(s.bar); if (!b) bars.set(s.bar, b = { mel: false, a: [] }); b.a.push({ s, ns, v: ns.reduce((x, n) => x + n.pvel - (n._lvl || 0), 0) / ns.length }); }
+  for (const b of bars.values()) {
+    if (b.a.length < X.minOnsets) continue;
+    // 同一個音型 = 起音位置一樣、每一步往上/往下/同音也一樣(移到別的和弦照樣算)
+    b.key = b.a.map((o, i) => o.s.pos.toFixed(4) + (i ? Math.sign(techMidi(o.ns[0]) - techMidi(b.a[i - 1].ns[0])) : "")).join("|");
+    b.m = b.a.reduce((x, o) => x + o.v, 0) / b.a.length;
+  }
+  const upd = [];
+  for (const [i, b] of bars) {
+    if (!b.key) continue;
+    const same = []; for (let j = i - X.win; j <= i + X.win; j++) { const c = bars.get(j); if (c && c.key === b.key) same.push(c); }
+    if (same.length < X.minBars) continue;
+    // 補多少看前後 win 小節一起的平均,整段一起抬,不會一小節有一小節沒有
+    let up = 0;
+    if (mel) { const g = []; for (let j = i - X.win; j <= i + X.win; j++) { const c = bars.get(j), v = mel.get(j); if (c && c.key === b.key && v != null) g.push(v - c.m); }
+      if (g.length) up = Math.max(0, Math.min(X.lift, g.reduce((x, y) => x + y, 0) / g.length - X.gap)); }
+    b.a.forEach((o, k) => {
+      const prof = same.reduce((x, c) => x + c.a[k].v - c.m, 0) / same.length;
+      const d = Math.max(-X.max, Math.min(X.max, (prof - (o.v - b.m)) * (1 - X.keep))) + up;
+      for (const n of o.ns) upd.push([n, d]);
+    });
+  }
+  for (const [n, d] of upd) { n.pvel = techClamp(n.pvel + d); if (Math.abs(d) > 0) n._tech = "ost"; }
+  return upd.length;
+}
+function techRotation(S, X, left){
+  let cnt = 0;
+  for (let i = 0; i + 1 < S.length;) {
+    const d = S[i + 1].t - S[i].t, L = S[i].ev.beatLen || 0.25;
+    if (S[i].ns.length !== 1 || !(d > 0) || d > L / 2 + 1e-6) { i++; continue; }
+    const P = [techMidi(S[i].ns[0])]; let j = i;
+    while (j + 1 < S.length && S[j + 1].ns.length === 1 && Math.abs(S[j + 1].t - S[j].t - d) < 1e-6) {
+      const p = techMidi(S[j + 1].ns[0]), st = p - P[P.length - 1];
+      if (Math.abs(st) < X.minStep || (P.length > 1 && st * (P[P.length - 1] - P[P.length - 2]) >= 0)) break;
+      P.push(p); j++;
+    }
+    if (P.length < X.minNotes) { i = Math.max(j, i + 1); continue; }
+    const run = S.slice(i, j + 1), hi = k => (k % 2 === 0) === (P[0] > P[1]);
+    const val = run.map(s => s.ns[0].pvel - (s.ns[0]._lvl || 0)), side = b => run.map((_, k) => k).filter(k => hi(k) === b);
+    const H = side(true), Lo = side(false), mean = (a, v) => a.reduce((x, k) => x + v[k], 0) / a.length;
+    // 每一側各自沿著自己的走向(前後各兩圈的平均)平滑:一圈一圈重複得像。旋律音不動
+    const out = val.slice();
+    for (const A of [H, Lo]) A.forEach((k, z) => {
+      if (run[k].ns[0].pmel) return;
+      const w = A.slice(Math.max(0, z - 2), z + 3); out[k] = mean(w, val) + X.keep * (val[k] - mean(w, val));
+    });
+    // 哪一側落在拍上(一圈 = 兩個音,佔一拍的整數分之一)
+    const onBeat = A => A.filter(k => { const q = (run[k].pos / (2 * d)) % 1; return q < 1e-4 || q > 1 - 1e-4; }).length / A.length;
+    const goal = (left ? X.left : X.right)[onBeat(Lo) > onBeat(H) ? 1 : 0];
+    const melH = H.some(k => run[k].ns[0].pmel), melL = Lo.some(k => run[k].ns[0].pmel);
+    const need = Math.max(0, goal - (mean(H, out) - mean(Lo, out)));   // 已經夠大就不動
+    // 有旋律的那一側不動(旋律線由網路決定),差距由另一側出;都不是旋律時各出一半,整體音量不變
+    const up = melH ? 0 : melL ? need : need / 2, dn = melL ? 0 : melH ? need : need / 2;
+    if (!(melH && melL)) {
+      for (const k of H) out[k] += Math.min(X.max, up);
+      for (const k of Lo) out[k] -= Math.min(X.max, dn);
+    }
+    run.forEach((s, k) => { const n = s.ns[0]; if (out[k] !== val[k]) { n.pvel = techClamp(n.pvel + out[k] - val[k]); n._tech = "rot"; cnt++; } });
+    i = j;
+  }
+  return cnt;
+}
+function techLines(hands, X){
+  let cnt = 0; const upd = [];
+  // 每個起音時間旋律多大聲(旋律長音還按著時也算)
+  const mel = []; for (const h in hands) for (const s of hands[h]) for (const n of s.ns) if (n.pmel) mel.push({ t: s.t, e: s.t + (n.durWhole || 0), v: n.pvel }); mel.sort((a, b) => a.t - b.t);
+  for (const h in hands) {
+    const S = hands[h], used = new Set();
+    for (let i = 0; i < S.length; i++) for (const n0 of S[i].ns) {
+      if (n0.pmel || used.has(n0)) continue;
+      const bl = S[i].ev.barLen > 0 ? S[i].ev.barLen : 1;
+      for (const dir of [1, -1]) {
+        const ch = [[i, n0]]; let gap = 0;
+        for (;;) {
+          const [a, n] = ch[ch.length - 1], p = techMidi(n); let nx = null;
+          for (let j = a + 1; j < S.length && S[j].t - S[a].t <= X.maxGap * bl + 1e-6; j++) {
+            if (gap && S[j].t - S[a].t > gap + 1e-6) break;
+            if (S[j].ns.some(m => techMidi(m) === p)) { if (gap && Math.abs(S[j].t - S[a].t - gap) < 1e-6) break; continue; }   // 還停在同一個音:繼續往後找
+            const c = S[j].ns.find(m => !m.pmel && !used.has(m) && (techMidi(m) - p) * dir >= 1 && (techMidi(m) - p) * dir <= 2);
+            if (c && (!gap || Math.abs(S[j].t - S[a].t - gap) < 1e-6)) { nx = [j, c]; break; }
+          }
+          if (!nx) break;
+          if (!gap) gap = S[nx[0]].t - S[a].t;
+          ch.push(nx);
+        }
+        // 至少一拍走一步:更快的是音階經過句,不是藏在和弦裡的線
+        if (ch.length < X.minLen || gap < (S[i].ev.beatLen || 0.25) - 1e-6) continue;
+        const set = new Set(ch.map(c => c[1])), near = [];
+        for (let j = ch[0][0]; j <= ch[ch.length - 1][0]; j++) for (const m of S[j].ns) if (!m.pmel && !set.has(m)) near.push(m.pvel - (m._lvl || 0));
+        if (near.length < 2) continue;   // 旁邊沒有別的伴奏音(單獨的低音線):不需要「浮出來」
+        const ref = near.reduce((a, b) => a + b, 0) / near.length, mid = (ch.length - 1) / 2;
+        ch.forEach(([j, n], k) => {
+          used.add(n);
+          let goal = ref + X.lift + Math.max(-3, Math.min(3, dir * X.slope * (k - mid))) + (n._lvl || 0);
+          const on = mel.filter(m => m.t <= S[j].t + 1e-6 && m.e > S[j].t + 1e-6); if (on.length) goal = Math.min(goal, Math.max(...on.map(m => m.v)) - X.under);
+          if (goal > n.pvel) upd.push([n, Math.min(goal, n.pvel + X.max)]);
+        });
+        break;
+      }
+    }
+  }
+  for (const [n, v] of upd) { n.pvel = techClamp(v); n._tech = "line"; cnt++; }
+  return cnt;
+}
+/* 譜上寫了、以前鋼琴只彈成普通音符的技巧(POP_TECH.play):兩音震音(tremolo start/stop:兩組音很快來回,手腕旋轉)、單音震音(符桿斜線)、
+   滑奏(glissando/slide:沿白鍵/黑鍵滑到目標音)、滑入(schleifer:從下面兩個音很快帶進主音)。只彈譜上寫的,不自己加音。
+   parseXmlTimeline 收在 scoreTechMarks(記譜時間),buildTimeline 之後 attachTechMarks() 對到音符 n.tplay */
+let scoreTechMarks = [];
+function attachTechMarks(){
+  if (!scoreTechMarks.length) return;
+  const T = transposeSemitones || 0, eq = (a, b) => Math.abs(a - b) < 1e-4;
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i], st = ev.srcT != null ? ev.srcT : ev.tWhole;
+    for (const k of scoreTechMarks) {
+      if (!eq(k.t, st)) continue;
+      const mine = ev.notes.filter(n => !n.drum && n.freq && (n.staff || 1) === k.staff && k.midi.includes(Math.round(freqToMidi(n.freq)) - T));
+      if (!mine.length) continue;
+      const base = Math.round(freqToMidi(mine[0].freq));
+      if (k.type === "trem2") {
+        let j = i + 1; while (j < events.length && events[j].tWhole - ev.tWhole < k.t2 - k.t - 1e-4) j++;
+        const e2 = events[j]; if (!e2 || !eq(e2.tWhole - ev.tWhole, k.t2 - k.t)) continue;
+        const B = e2.notes.filter(n => !n.drum && n.freq && (n.staff || 1) === k.staff && k.midi2.includes(Math.round(freqToMidi(n.freq)) - T)); if (!B.length) continue;
+        mine.forEach((n, z) => { n.tplay = { type: "trem2", whole: k.end - k.t, marks: k.marks, other: z ? [] : B.map(m => Math.round(freqToMidi(m.freq)) - base) }; });
+        for (const m of B) m.tplay = { type: "mute" };
+      } else for (const n of mine) n.tplay = k.type === "trem1" ? { type: "trem1", marks: k.marks }
+        : k.type === "slide" ? { type: "slide", down: k.down } : { type: "gliss", to: k.midi2 - k.midi[0], whole: k.t2 - k.t, line: k.line };
+    }
+  }
+}
+// 要多載入哪些音高(半音差):跟倚音、裝飾音的鄰音一樣
+function techExtraDms(n){
+  const k = n.tplay; if (!k || !POP_TECH.on || !POP_TECH.play.on || !nnActive()) return [];
+  return k.type === "trem2" ? k.other : k.type === "slide" ? k.down : k.type === "gliss" ? glissKeys(n, k) : [];
+}
+function glissKeys(n, k){   // 起點與終點之間的鍵:兩頭都是黑鍵就滑黑鍵,否則滑白鍵
+  const p = Math.round(freqToMidi(n.freq)), blk = m => [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12), T = transposeSemitones || 0;
+  const b = blk(p - T) && blk(p + k.to - T), s = Math.sign(k.to), out = [];
+  for (let d = s; s && Math.abs(d) < Math.abs(k.to); d += s) if (blk(p + d - T) === b) out.push(d);
+  return out;
+}
+// 回傳依序要彈的音,格式跟 graceOrnamentPlan 一樣;null = 照一般音符彈
+function techNotePlan(n, D, ev, calib){
+  const k = n.tplay, X = POP_TECH.play; if (!k || !POP_TECH.on || !X.on || !nnActive()) return null;
+  const sec = w => Math.max(0.05, posToSec(ev.tWhole + w, calib) - posToSec(ev.tWhole, calib));
+  if (k.type === "mute") return [];
+  if (k.type === "trem1" || k.type === "trem2") {
+    // 斜線幾條 = 多快(3 條 = 三十二分音符);人手的上限約每秒 14 下,更快就照上限;至少來回三下才算震音
+    const two = k.type === "trem2", len = two ? sec(k.whole) : D, unit = sec(1 / (4 * Math.pow(2, k.marks))), want = Math.max(X.trem, unit);
+    const c = Math.max(two ? 4 : 2, Math.round(len / want)), N = two ? 2 * Math.round(c / 2) : c, u = len / N, out = [];
+    if (u < X.trem * 0.7) return null;
+    for (let i = 0; i < N; i++) {
+      // 第一下在拍上最清楚,之後穩定、整段很輕地往中間鼓起再收;高音那側稍微重(手腕旋轉)
+      const shape = i === 0 ? 1 : X.tremVel + 0.08 * Math.sin(Math.PI * i / N);
+      if (two && i % 2) for (const dm of k.other) out.push({ dm, t: i * u, len: u * 1.05, vm: shape * (dm > 0 ? 1.03 : 0.98) });
+      else out.push({ dm: 0, t: i * u, len: u * 1.05, vm: shape });
+    }
+    if (!two) out[out.length - 1].len = Math.max(0.05, u);
+    return out;
+  }
+  if (k.type === "slide") {
+    const g = k.down, out = g.map((dm, i) => ({ dm, t: -(g.length - i) * X.slide, len: X.slide + 0.012, vm: 0.8 }));
+    out.push({ dm: 0, t: 0, len: D, vm: 1 }); return out;
+  }
+  // 滑奏:起點音先站穩,最後一段才滑,剛好滑進目標音的拍點;越接近目標越大聲一點
+  const keys = glissKeys(n, k); if (!keys.length) return null;
+  const len = sec(k.whole), each = Math.min(X.gliss, len * 0.75 / keys.length), t0 = len - each * keys.length, out = [{ dm: 0, t: 0, len: Math.max(0.05, t0 + each * 0.5), vm: 1 }];
+  keys.forEach((dm, i) => out.push({ dm, t: t0 + i * each, len: each * 1.3, vm: X.glissVel + 0.18 * i / keys.length }));
+  return out;
+}
 /* 伴奏和弦不要突然太強(ACC_STEADY / popAccompSteady,2026-12 使用者:「左手和弦有時候聽起來突然太強」「確保未來其他歌曲不會發生」;非古典):
    伴奏和弦的力度是好幾層起伏疊起來的——每一手的緩慢飄移(drift;沒有和弦記號的歌幅度是有和弦記號時的 3 倍)、每個音的小亂數、
    和弦中間音起伏、每一下觸鍵的變化。各自不大,同一個和弦剛好都往上時整組比前後的和弦大 6~8(〈欲落未落〉第 4 小節第 3 拍)。
@@ -14027,6 +14279,8 @@ function computePianoDynamics(){
   if (pop) popBassTame();   // 非古典:低音不要突然太大聲(BASS_TAME:照 Pop1K7 真人,八度下面不比上面重、弱拍低音只收比九成真人還突出的)
   if (pop) popLoudGlide();  // 非古典:下一小節明顯比較大聲(織度變密)時提早漸強,每小節音量最多差 LOUD_GLIDE.rateDb(只往上補)
   if (pop && nnOn()) nnRange();   // 網路開著時:整首大小聲的範圍(NN_PERF.range,預設 1 = 不縮)
+  for (const x of pn) delete x.n._tech;
+  if (pop && nnOn()) popTechniques(multiStaff);   // 手腕旋轉、頑固低音、聲部線條(POP_TECH;放在整首範圍之後、重音之前)
   if (pop) applyAccentRatios(true);   // 非古典的重音最後才加(見上面)
   pianoSongGain = 1; if (pop && !userPianoLib()) popVelocityScale();   // 自己的音源不縮:縮小是為了避開 Salamander 最硬的兩層,別的音源反而碰不到最亮的那層(變悶)   // 非古典:整首力度照比例縮、音量補回(POP_CEIL;放在重音之後,比例全部保留)
   // 非古典:同時彈的音誰先誰後由網路決定(NN_PERF);飄移改成兩手一起(false),兩手的先後交給網路
@@ -14057,6 +14311,7 @@ function pianoComputeNeeds(){
       const mm = freqToMidi(n.freq), extra = [];
       if (n.graces) for (const g of n.graces) for (const x of g) extra.push(x.dm);
       if (n.orn) extra.push(n.orn.up, n.orn.down);
+      if (n.tplay) extra.push(...techExtraDms(n));   // 震音、滑奏、滑入經過的音
       for (const [dm, vm, sec] of [[0, 1, sound]].concat(extra.map(d => [d, ORNAMENT.vel, 1.5]))) {
         const c = pianoCenterFor(Math.round(mm + dm));
         for (const L of new Set([pianoLayerFor(n.pvel || 70), pianoLayerFor((n.pvel || 70) * vm)])) {
@@ -15066,10 +15321,26 @@ const compactKeys = [
    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-0.5,0,-2,-1.5,3,0.5,1,0,-0.5,-1.5,-2,-0.5,-1.5,0.5,-0.5,0,0.5,0.5,2,1,0,-1.5,-0.5,-1.5,1,1,0,0.5,-2,-2,-1,-1,1,-0.5,0,0.5,0.5,0,-0.5,0,0,0,0,-0.5,0,0,0,0,0.5,0,0,0,-0.5,0,-0.5,0.5,0,0.5,0.5,-1.5,0,0,0.5,-0.5,0,0,-1.5,0,0,-1,0,0],
    [0,0,0,0,0,0,0,0,0,0,0.5,0,0,0,-0.5,0,0,0,0,0,0,-0.5,0,0,1,0,0,0,0,0,0,0,0,0,-0.5,-1,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,-1,0,0,-2,-2.5,0,0,0,0,0.5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]]
 ];
+/* 300 Grand Compact 高低音平衡(2026-12-24;只用在 isCompactPiano):同樣力度時這台琴的低音區比內建鋼琴的分布大約 3 dB、C5~C6 小 3~5 dB(K 加權,真實錄音量的),
+   所以旋律常被左手蓋住:測試譜 68 個同時起音,照力度旋律應該比伴奏大 2.2 dB,實際小 2.1 dB。
+   每個鍵一個固定的 dB:高低音的斜度只修一半(低音最多 −1.5、高音最多 +3.5,C4 不動),再補第一輪之後仍離鄰鍵太遠的鍵。
+   用固定的逐鍵音量而不是加大 compactChordBalance:那個只在旋律同時起音時才壓伴奏,壓多了左手會忽大忽小。重算:tools/audiotest/compact/fit_balance.py */
+const COMPACT_BALANCE = Object.assign({ amt: 1 }, window.COMPACT_BALANCE_OVERRIDE || {});
+const compactBalance = [
+  [-1.5,-1.5,-1.5,-1.5,-1.5,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1.5,-1.5,-1.5,-1.5,-2,-2,-1.5,-2,-1.5,-1.5,-0.5,-1,-1,-0.5,-0.5,-0.5,-0.5,0,0,-0.5,-1,-1,0,0,0,0,0,0,0.5,0.5,-0.5,0.5,0,0.5,1,0.5,1,2,1.5,1.5,1.5,2,2.5,2.5,2.5,3,3.5,3.5,2,2.5,4.5,2.5,3,2,1,1.5,1.5,2.5,1,2.5,2.5,1,2.5,2.5,3.5,1.5,2.5,2,1.5,1,1,0,0.5,0],
+  [-1.5,-1.5,-1.5,-1.5,-1.5,-1,-1,-1,-1,-1,-0.5,-1,-0.5,-1,-1,-1.5,-2,-1.5,-2,-2.5,-1.5,-2,-1.5,-1.5,-0.5,-1,-1,-0.5,-0.5,-0.5,-0.5,-0.5,-0.5,-0.5,-0.5,-0.5,0,0,0,0,0,0,0.5,0.5,-0.5,-0.5,0.5,0,1.5,0,0.5,2.5,2,1.5,2,2,2.5,2.5,2.5,3,3,3,3,2.5,3,2,3,1.5,1,1.5,1,3,1.5,2.5,2.5,0.5,2,2.5,3,2,2.5,1.5,1.5,1,1,0.5,0.5,0]
+];
+// 高音偏小主要在輕彈(C5~C6 輕彈時比 C4 多小 5~10 dB,重彈只多小 2~3 dB):表裡往上補的部分,力度 25 以下 ×1.4、60 ×0.8、90 以上 ×0.35。
+// 第一版不分力度,重彈的高音(83、84、88)反而比旋律該有的大 4~6 dB。表已經算進錄音,這裡只補差額,照力度連續變
+function compactBalanceVel(key, pedal, vel){
+  const up = Math.max(0, compactBalance[pedal ? 1 : 0][key - 21] || 0);
+  const f = vel <= 25 ? 1.4 : vel <= 60 ? 1.4 - (vel - 25) / 35 * 0.6 : vel <= 90 ? 0.8 - (vel - 60) / 30 * 0.45 : 0.35;
+  return up * (f - 1) * COMPACT_BALANCE.amt;
+}
 function compactKeyTone(b, key, pedal){
   const T = compactKeys[pedal ? 1 : 0], i = key - 21, A = COMPACT_KEYTONE.amt;
-  if (!(A > 0) || i < 0 || i > 87) return b;
-  const g = Math.pow(10, T[0][i] * A / 20), sr = b.sampleRate, f0 = 440 * Math.pow(2, (key - 69) / 12);
+  if (i < 0 || i > 87) return b;
+  const g = Math.pow(10, (T[0][i] * A + compactBalance[pedal ? 1 : 0][i] * COMPACT_BALANCE.amt) / 20), sr = b.sampleRate, f0 = 440 * Math.pow(2, (key - 69) / 12);
   const eq = [[f0, T[1][i] * A], [2 * f0, T[2][i] * A]].filter(e => e[1] && e[0] < sr * 0.45).map(([f, db]) => {   // RBJ peaking
     const a = Math.pow(10, db / 40), w = 2 * Math.PI * f / sr, al = Math.sin(w) / (2 * COMPACT_KEYTONE.q), c = -2 * Math.cos(w), n = 1 + al / a;
     return [(1 + al * a) / n, c / n, (1 - al * a) / n, (1 - al / a) / n];
@@ -15161,7 +15432,7 @@ function compactLayerGain(r, vel){
   const oct = Math.max(0, (r.lokey - 24) / 12), a = Math.floor(oct);
   const step = steps[a][j] + (steps[Math.ceil(oct)][j] - steps[a][j]) * (oct - a);
   const db = delta * step / (center(j + 1) - center(j));
-  return Math.pow(10, (Math.max(-3, Math.min(3, db)) + compactFixDb(compactLayerFix[r.locc64 >= 64 ? 1 : 0], r.lokey, i) * COMPACT_LAYERFIX.amt) / 20);
+  return Math.pow(10, (Math.max(-3, Math.min(3, db)) + compactBalanceVel(r.lokey, r.locc64 >= 64, vel) + compactFixDb(compactLayerFix[r.locc64 >= 64 ? 1 : 0], r.lokey, i) * COMPACT_LAYERFIX.amt) / 20);
 }
 /* 層內音量平滑(USER_PIANO.layerSmooth,2026-11 使用者:「左手比右手小聲有加上去嗎?所有通用規則都要加上」):
    amp_veltrack=0(照錄音原本大小,300 Grand)的音源,力度只決定用哪一層,同一層裡音量完全一樣 → 演奏規則裡幾個力度的差(左右手平衡、重音、漸強、
@@ -15851,7 +16122,7 @@ function userPianoNeeds(U = userPiano){
     for (const n of ev.notes) {
       if (n.drum || !n.freq) continue;
       const sound = Math.max(spanSec(ev.tWhole, noteHoldWhole(n)), hEnd != null ? hEnd - t : 0);
-      const dms = [0]; if (n.graces) for (const g of n.graces) for (const x of g) dms.push(x.dm); if (n.orn) dms.push(n.orn.up, n.orn.down);
+      const dms = [0]; if (n.graces) for (const g of n.graces) for (const x of g) dms.push(x.dm); if (n.orn) dms.push(n.orn.up, n.orn.down); if (n.tplay) dms.push(...techExtraDms(n));
       const pedal = !!(ev.pedalOn || n.autoPedal), v0 = n.pvel || 70;
       for (const dm of dms) {
         const m = Math.round(freqToMidi(n.freq) + dm);
