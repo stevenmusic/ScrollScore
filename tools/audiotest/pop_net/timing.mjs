@@ -25,7 +25,7 @@ export function tempoFeatures(q,p,bpm,bpb=4){
     X.push([dl[k]/2,lg2(1+nn[k])/3,on[k],off[k],ts[k],(bot[k]-mb)/12,(mean[k]-mm)/12,hasM[k],lg2(1+lh[k])/2,ga[k]/2-.5,gb[k]-.5,lg2(1+mi[k])/2,lg2(1+ms[k])/2,pcc(k),nov(dl,k),nov(mean,k)/12,nov(top,k)/12,...rp.map(r=>r[k]),
       ph===0?1:0,ph===1?1:0,ph===2?1:0,ph===3?1:0,Math.exp(-(nb-1-k)/4),Math.exp(-(nb-1-k)/16),Math.exp(-k/4),Math.exp(-k/16),k/nb,lg2(bpm/90),k?Math.max(-2,Math.min(2,(top[k]-top[k-1])/12)):0,sm(dc,k),sm(ts,k)])}
   return{X,b0}}
-export function tempoCurve(M,q,p,bpm,bpb=4,strength=1,lo=-.10,hi=.012,rise=.025){
+export function tempoCurve(M,q,p,bpm,bpb=4,strength=1,lo=-.10,hi=.012,rise=.025,fall=.04){
   const{X,b0}=tempoFeatures(q,p,bpm,bpb),nb=X.length,y0=new Float64Array(nb),sg=new Float64Array(nb);
   const conv=(x,w,sh,b,d)=>{const[O,I,K]=sh,h=K>>1,y=Array.from({length:nb},()=>new Float32Array(O));for(let t=0;t<nb;t++)for(let o=0;o<O;o++){let s=b[o];for(let j=0;j<K;j++){const u=t+(j-h)*d;if(u<0||u>=nb)continue;const r=x[u];for(let i=0;i<I;i++)s+=w[(o*I+i)*K+j]*r[i]}y[t][o]=s}return y};
   for(const N of M.nets){const cv=(x,k,d)=>conv(x,N[k+'.w'],N[k+'.w#'],N[k+'.b'],d),h=cv(X,'i',1);
@@ -34,14 +34,15 @@ export function tempoCurve(M,q,p,bpm,bpb=4,strength=1,lo=-.10,hi=.012,rise=.025)
   const y=new Float64Array(nb),w=[1,2,3,2,1];for(let t=0;t<nb;t++)for(let j=0;j<5;j++)y[t]+=w[j]/9*y0[Math.max(0,Math.min(nb-1,t+j-2))];
   const r=Array.from(nb>24?y.slice(0,nb-16):y).sort((a,b)=>a-b),h=r.length>>1,ref=r.length%2?r[h]:(r[h-1]+r[h])/2;
   for(let t=0;t<nb;t++)y[t]=Math.max(lo,Math.min(hi,strength*(y[t]-ref)));
-  for(let t=1;t<nb;t++)y[t]=Math.min(y[t],y[t-1]+rise);for(let t=nb-2;t>=0;t--)y[t]=Math.min(y[t],y[t+1]+.04);
+  for(let t=1;t<nb;t++)y[t]=Math.min(y[t],y[t-1]+rise);for(let t=nb-2;t>=0;t--)y[t]=Math.min(y[t],y[t+1]+fall);
   return{firstBeat:b0,logTempo:y,sigma:sg}}
 export function handSplit(P){
   const n=P.length;let j=0,g=-1,s=0;for(let i=0;i<n;i++){s+=P[i];if(i<n-1&&P[i+1]-P[i]>g){g=P[i+1]-P[i];j=i}}
   if(n>1){const sp=P[n-1]-P[0];if(sp>12&&g>=5)return P.map((_,i)=>i>j?1:0);if(sp>14)return P[0]<60&&P[n-1]>=60?P.map(a=>a>=60?1:0):P.map((_,i)=>i>j?1:0)}
   return P.map(()=>s/n>=60?1:0)}
 // ms offset per note; the highest note of each group stays at 0, positive = later. skip(startIndex) -> true leaves a group alone
-export function asynchrony(M,q,p,v,bpm,mean=1,spread=1,cap=25,seed=1,rng,skip){
+export function asynchrony(M,q,p,v,bpm,mean=1,spread=1,cap=25,seed=1,rng,skip,at){
+  const mem=new Map(),KEEP=.9;
   const N=M.nets[0],n=q.length,out=new Float64Array(n),st=[],U=[];for(let i=0;i<n;i++)if(!i||q[i]!==q[i-1]){st.push(i);U.push(q[i])}
   const G=st.length;st.push(n);const P=U.map((_,g)=>Array.from(p.slice(st[g],st[g+1]))),HH=P.map(handSplit),prv=[],nxt=[],has=(g,h)=>HH[g].includes(h);
   for(let g=0,l=[-1,-1];g<G;g++){prv.push([...l]);for(const h of[0,1])if(has(g,h))l[h]=g}for(let g=G-1,l=[-1,-1];g>=0;g--){nxt[g]=[...l];for(const h of[0,1])if(has(g,h))l[h]=g}
@@ -52,6 +53,8 @@ export function asynchrony(M,q,p,v,bpm,mean=1,spread=1,cap=25,seed=1,rng,skip){
       E.push(lin('a',[V[j]/64-1,(V[j]-mx)/20,(V[j]-V[c-1])/20,(V[j]-mv)/20,(pj-60)/24,(pp[c-1]-pj)/24,(pj-pp[0])/24,j===c-1?1:0,j===0?1:0,Math.min(c,10)/5-.6,(pp[c-1]-pp[0])/36,j<c-1?Math.min(pp[j+1]-pj,24)/12:0,j?Math.min(pj-pp[j-1],24)/12:0,x,x===h[c-1]?1:0,S.length/3-.7,(S[S.length-1]-S[0])/12,pj===S[S.length-1]?1:0,pj===S[0]?1:0,r/Math.max(1,S.length-1),
         D(g,g-1),D(g+1,g),D(g,gp),D(nxt[g][x],g),prev.includes(pj)?1:0,gp>=0?cl((cen(g,x)-cen(gp,x))/12,-2,2):0,Math.sin(ph),Math.cos(ph),U[g]%48===0?1:0,U[g]%12!==0?1:0,Math.log2(bpm/90),o.length?(V[j]-o.reduce((s,q)=>s+q,0)/o.length)/20:0]).map(tGelu))}
     const m=E[0].map((_,k)=>E.reduce((s,e)=>s+e[k],0)/c),O=E.map(e=>lin('c',lin('b',[...e,...m]).map(tGelu))),hs=tSoft(O.reduce((s,o)=>s+o[2],0)/c)*32;
-    for(const k of[0,1])ar[k]=.85*ar[k]+RH*R();const zh=[0,1].map(k=>.5*ar[k]+Math.sqrt(.75)*R()),zn=O.map(()=>cl(R(),-2,2)),y=O.map((o,j)=>mean*o[0]*32+spread*((tSoft(o[1])+.02)*32*zn[j]+hs*zh[h[j]])),ref=y[c-1],lim=Math.min(cap,g+1<G?.25*(U[g+1]-U[g])*5000/bpm:1e9);
+    for(const k of[0,1])ar[k]=.85*ar[k]+RH*R();const zh=[0,1].map(k=>.5*ar[k]+Math.sqrt(.75)*R()),zn=O.map(()=>cl(R(),-2,2)),key=(at?at(a):U[g]%48)+':'+pp.join(),old=mem.get(key);
+    if(old){const s=Math.sqrt(1-KEEP*KEEP);zh.forEach((_,k)=>{zh[k]=KEEP*old[0][k]+s*zh[k]});zn.forEach((_,k)=>{zn[k]=KEEP*old[1][k]+s*zn[k]})}mem.set(key,[zh,zn]);   // 同一個和弦在小節同一個位置再出現:先後照上次的習慣(Pop1K7 扣掉 32ms 量化誤差,約八成會重複)
+    const y=O.map((o,j)=>mean*o[0]*32+spread*((tSoft(o[1])+.02)*32*zn[j]+hs*zh[h[j]])),ref=y[c-1],lim=Math.min(cap,g+1<G?.25*(U[g+1]-U[g])*5000/bpm:1e9);
     if(!skip||!skip(a))for(let j=0;j<c;j++)out[a+j]=cl(y[j]-ref,-lim,lim)}
   return out}

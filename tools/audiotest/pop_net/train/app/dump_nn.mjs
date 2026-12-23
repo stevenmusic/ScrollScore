@@ -1,6 +1,6 @@
 // node dump_nn.mjs <list> <variants.json {label:{NN_PERF fields}}> [shard k/n] ; out: nn/<label>/<song>.json
 import { chromium } from "playwright";import http from "node:http";import fs from "node:fs";import path from "node:path";
-const APP="/home/user/work/app",ROOT="/home/user/ScrollScore";const [list,vf,sh="0/1"]=process.argv.slice(2),[sk,sn]=sh.split("/").map(Number),VAR=JSON.parse(fs.readFileSync(vf));
+const APP="/home/user/work/app",ROOT=process.env.ROOT||"/home/user/ScrollScore";const [list,vf,sh="0/1"]=process.argv.slice(2),[sk,sn]=sh.split("/").map(Number),VAR=JSON.parse(fs.readFileSync(vf));
 const server=http.createServer((q,r)=>{const p=path.join(ROOT,decodeURIComponent(q.url.split("?")[0]));if(!fs.existsSync(p)||fs.statSync(p).isDirectory()){r.writeHead(404);return r.end()}r.writeHead(200,{"content-type":p.endsWith(".html")?"text/html":"application/octet-stream"});fs.createReadStream(p).pipe(r)});
 await new Promise(r=>server.listen(0,"127.0.0.1",r));const names=fs.readFileSync(list,"utf8").split("\n").filter(Boolean).filter((_,i)=>i%sn===sk);
 for(const l in VAR)fs.mkdirSync(`${APP}/nn/${l}`,{recursive:true});

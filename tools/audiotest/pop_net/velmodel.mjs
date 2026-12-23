@@ -77,13 +77,20 @@ function scales(no,ob,nb,z){
   const ct=bm.map((_,b)=>{const a=Math.max(0,b-2),e=Math.min(nb,b+3);let s=0;for(let k=a;k<e;k++)s+=bm[k];return s/(e-a)});return{bm,ct}}
 export function perform(M,q,p,bpm,bars,tau,seed,F){
   F=F||songFeatures(q,p,bpm,bars);const{os,oe,ob}=F,{mu,ls,no,macs}=forward(M,F),n=q.length,nb=bars.length,P=M.J.ar,rnd=mulberry32(seed),[gc,gb]=M.J.gain,u=new Float64Array(n),e=new Float64Array(n);
-  if(tau>0){const mem=new Map(),hist=new Map(),E=[[0,0,24],[0,0,96],[0,0,384]],I=P.mean.length,Hh=P.b1.length,x=new Float64Array(I);let lT=0,lR=0,lB=0,tl=q[0];
-    for(let o=0;o<os.length;o++){const a=os[o],z=oe[o],t=q[a],dt=t-tl,c=z-a,bar=ob[o],pos=t-bars[bar][0];tl=t;let sm=0,up=0;for(const k of E){const d=Math.exp(-dt/k[2]);k[0]*=d;k[1]*=d}
-      for(let j=0;j<c;j++){const i=z-1-j,mm=mem.get(p[i]),h=hist.get(pos*128+p[i]),dm=mm?Math.exp(-(t-mm[0])/48):0,dh=h?Math.pow(.5,(bar-h[0]-1)/4):0;
-        [E[0][0]/(E[0][1]+1),E[1][0]/(E[1][1]+2),E[2][0]/(E[2][1]+4),lT,lR,lB,up,j?sm/j:0,j===0?1:0,j===c-1&&c>1?1:0,mm?mm[1]*dm:0,dm,h?h[1]*dh:0,dh,mu[i],ls[i]].forEach((v,k)=>{x[k]=(v-P.mean[k])/P.std[k]});
+  // 取樣的起伏「記得前面怎麼彈」:同一個音型再出現時,真人的彈法幾乎一樣(Pop1K7 同一小節重複:偏差相關 0.73),所以看得到前面小節同位置同一個音的偏差、同位置同角色的平均偏差
+  if(tau>0){const mem=new Map(),hist=new Map(),pr=new Map(),rm=[0,1,2,3].map(()=>[0,0]),J=new Map(),E=[[0,0,24],[0,0,96],[0,0,384]],I=P.mean.length,Hh=P.b1.length,x=new Float64Array(I),pos=new Int32Array(n),role=new Int8Array(n),sets=Array.from({length:nb},()=>new Set());
+    for(let o=0;o<os.length;o++)for(let i=os[o];i<oe[o];i++){pos[i]=q[i]-bars[ob[o]][0];role[i]=i===oe[o]-1&&p[i]>=60?0:i===os[o]&&p[i]<60?1:p[i]>=60?2:3;sets[ob[o]].add(pos[i]*128+p[i])}
+    let lT=0,lR=0,lB=0,tl=q[0],cb=ob[0],b0=0;const add=(e,v)=>{e[0]+=v;e[1]++};
+    for(let o=0;o<os.length;o++){const a=os[o],z=oe[o],t=q[a],dt=t-tl,c=z-a,b=ob[o];tl=t;let sm=0,up=0;
+      if(b!==cb){let m=0;if(a-b0>2){for(let i=b0;i<a;i++)m+=u[i];m/=a-b0}   // 彈完的小節放進記憶(跟那一小節平均的差)
+        for(let i=b0;i<a;i++){const v=u[i]-m,k=pos[i]*128+p[i],r=pos[i]*4+role[i];if(!hist.has(k))hist.set(k,[]);hist.get(k).push([cb,v]);if(!pr.has(r))pr.set(r,[0,0]);add(pr.get(r),v);add(rm[role[i]],v)}cb=b;b0=a}
+      for(const k of E){const d=Math.exp(-dt/k[2]);k[0]*=d;k[1]*=d}
+      for(let j=0;j<c;j++){const i=z-1-j,mm=mem.get(p[i]),h=hist.get(pos[i]*128+p[i]),dm=mm?Math.exp(-(t-mm[0])/48):0,y=pr.get(pos[i]*4+role[i])||[0,0],w=rm[role[i]];let bj=0,bv=0,sw=0,sv=0;
+        if(h)for(const[B,v]of h.slice(-24)){const k=B*nb+b;let s=J.get(k);if(s===undefined){let g=0;for(const e of sets[B])if(sets[b].has(e))g++;J.set(k,s=g/(sets[B].size+sets[b].size-g))}if(s>=bj){bj=s;bv=v}const g=s*s+.02;sw+=g;sv+=g*v}
+        [E[0][0]/(E[0][1]+1),E[1][0]/(E[1][1]+2),E[2][0]/(E[2][1]+4),lT,lR,lB,up,j?sm/j:0,j===0?1:0,j===c-1&&c>1?1:0,mm?mm[1]*dm:0,dm,mu[i],ls[i],bv*bj,bj,sv/(sw+.05),sw/(sw+.05),bv*bj**4,bj**4,y[0]/(y[1]+3),y[1]/(y[1]+3),w[0]/(w[1]+20),role[i]===0?1:0].forEach((v,k)=>{x[k]=(v-P.mean[k])/P.std[k]});
         let f0=P.b2[0],f1=P.b2[1];for(let r=0;r<Hh;r++){let s=P.b1[r];for(let k=0;k<I;k++)s+=P.W1[r][k]*x[k];s=Math.tanh(s);f0+=P.W2[0][r]*s;f1+=P.W2[1][r]*s}
         const g=Math.sqrt(-2*Math.log(1-rnd()))*Math.cos(2*Math.PI*rnd());u[i]=f0+Math.exp(f1)*tau*Math.max(-2.2,Math.min(2.2,g));up=u[i];sm+=up}
-      for(let i=a;i<z;i++){mem.set(p[i],[t,u[i]]);hist.set(pos*128+p[i],[bar,u[i]]);e[i]=u[i]*Math.exp(ls[i])}
+      for(let i=a;i<z;i++){mem.set(p[i],[t,u[i]]);e[i]=u[i]*Math.exp(ls[i])}
       lT=u[z-1];if(c>1)lB=u[a];if(c>2)lR=(sm-u[a]-u[z-1])/(c-2);for(const k of E){k[0]+=sm/Math.sqrt(c);k[1]+=Math.sqrt(c)}}}
   const A=scales(no,ob,nb,mu),R=scales(no,ob,nb,e),z=new Float64Array(n);for(let i=0;i<n;i++){const b=ob[no[i]];z[i]=gc*A.ct[b]+gb*(A.bm[b]-A.ct[b])+(mu[i]-A.bm[b])+(e[i]-R.bm[b])}
   return{mu,ls,z,macs}}
