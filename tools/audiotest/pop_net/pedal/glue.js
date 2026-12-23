@@ -97,7 +97,9 @@ function nnLiftNotes(q, p, pos, onset, ranges){
     }
   }
   // 一首最多 liftMax(6%):同一個伴奏音型整首重複時不會每一次都收;留最有把握的
-  pick.sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  // 分數一樣(同一個音型)時用黃金比例打散,平均分布在整首,不會只收開頭那幾小節
+  const spread = id => ((id >> 7) * 0.6180339887) % 1;
+  pick.sort((a, b) => b[0] - a[0] || spread(a[1]) - spread(b[1]) || a[1] - b[1]);
   for (const [, id, w] of pick.slice(0, Math.round(NN_PEDAL.liftMax * q.length))) out.set(id, w);
   return out;
 }
