@@ -15,3 +15,4 @@
 - `boot.mjs`:共用的頁面載入。都只寫數字,不存聲音
 - `node export.mjs <輸出資料夾> > export.txt`:把 `layers.tsv`、`releases.tsv` 縮成幾行數字
 - `python3 fit_layers.py export.txt`(要 numpy):算出 index.html 的 `compactLayerFix`(每鍵每層)、`compactDamperFix`(制音器聲),並列出修正前後的差
+- `node export_tone.mjs <輸出資料夾>`:每個鍵的亮度、左右差、響度(12 層中位),看中頻與寬度哪些鍵突出
