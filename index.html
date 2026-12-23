@@ -15408,6 +15408,17 @@ function compactKeyNoiseCut(noteRegs, noiseRegs, vel, dec){
   const over = userRegionsPeakDb(noiseRegs, vel) - dec - (userRegionsPeakDb(noteRegs, vel) - COMPACT_KEYNOISE.below);
   return Number.isFinite(over) && over > 0 ? over * COMPACT_KEYNOISE.amt : 0;
 }
+/* 300 Grand Compact 放開後的制音器聲、機械聲不比琴弦「當下」大聲(只用在 isCompactPiano;2026-12-24 第四輪「踏板」):
+   高音按 1 秒就衰減 16~30 dB,放開時制音器/機械聲卻照固定音量放,真實錄音 C5 放開 0.15 秒後 −1 dB、E5 0.2 秒後 +8 dB(內建鋼琴約 −13、−17),
+   聽起來像放開又敲了一下。照錄音包絡算琴弦放開那一刻的音量:超過「當下 − below dB」的部分減掉 amt 成(最多 max dB);只動高音:lo 鍵以下不動、hi 鍵以上全量
+   (中低音的制音器餘音是換踏板時接住琴音的,收掉又會「突然斷掉」) */
+const COMPACT_RELCAP = Object.assign({ below: 8, amt: 0.8, max: 14, lo: 58, hi: 70 }, window.COMPACT_RELCAP_OVERRIDE || {});
+function compactRelCap(m, noteRegs, relRegs, vel, dec, fallen){
+  if (!isCompactPiano(userPiano) || !(COMPACT_RELCAP.amt > 0)) return 0;
+  const over = userRegionsPeakDb(relRegs, vel) - dec - (userRegionsPeakDb(noteRegs, vel) - fallen - COMPACT_RELCAP.below);
+  const w = Math.max(0, Math.min(1, (m - COMPACT_RELCAP.lo) / (COMPACT_RELCAP.hi - COMPACT_RELCAP.lo)));
+  return Number.isFinite(over) && over > 0 ? w * Math.min(COMPACT_RELCAP.max, over * COMPACT_RELCAP.amt) : 0;
+}
 /* 每 1024 個取樣的峰值(所有聲道),給「聽不到的尾巴不播」用 */
 function userBufEnv(b){
   const blk = 1024, n = Math.ceil(b.length / blk), env = new Float32Array(n);
@@ -15638,8 +15649,18 @@ function userPianoVoice(m, tm, when, vel, keyUp, damperAt, halfPedal, pedalDown,
       // 放踏板時每個音還是用剛彈時的音量放一次制音器聲,一整個和弦一起放就很突兀。真鋼琴制音器壓到的是當下的弦振動。
       // 量這個音自己錄音的包絡(userBufEnv):放鍵那一刻比開頭 0.5 秒最大處小多少 dB,放鍵聲跟著小 relFollow 倍(最多 relFollowMax dB),
       // 跟 rt_decay 取較小聲的那個;機械聲(release_key)與琴弦共鳴(sw_down)不套
-      const fol = USER_PIANO.relFollow > 0 ? userNoteDecayDb(srcs, when, relAt) * USER_PIANO.relFollow : 0;
-      if (raw) { for (const [dec, list] of groups) { const att = Math.max(dec * held, Math.min(USER_PIANO.relFollowMax, fol)); if (dec * held < 60) for (const sub of [list.filter(r => r.relKey), list.filter(r => !r.relKey)]) if (sub.length) add(userPianoPlayRegions(sub, relAt, vq, gain * Math.pow(10, -(sub[0].relKey ? dec * held + compactKeyNoiseCut(regs, sub, vq, dec * held) : att - (singleDamper ? compactFixDb(compactDamperFix, m, compactVelocity[0].hi.indexOf(sub[0].hivel)) * COMPACT_LAYERFIX.damper : 0)) / 20), tm, rg)); } }   // rt_decay 已經小 60dB 以上的放鍵聲聽不到,不播(省 CPU)
+      const fallen = userNoteDecayDb(srcs, when, relAt), fol = USER_PIANO.relFollow > 0 ? fallen * USER_PIANO.relFollow : 0;
+      // rt_decay 已經小 60dB 以上的放鍵聲聽不到,不播(省 CPU)
+      if (raw) { for (const [dec, list] of groups) if (dec * held < 60) for (const sub of [list.filter(r => r.relKey), list.filter(r => !r.relKey)]) if (sub.length) {
+        let cut;   // 這組放鍵聲要小幾 dB
+        if (sub[0].relKey) cut = dec * held + Math.max(compactKeyNoiseCut(regs, sub, vq, dec * held), compactRelCap(m, regs, sub, vq, dec * held, fallen));
+        else {
+          cut = Math.max(dec * held, Math.min(USER_PIANO.relFollowMax, fol));
+          if (singleDamper) cut -= compactFixDb(compactDamperFix, m, compactVelocity[0].hi.indexOf(sub[0].hivel)) * COMPACT_LAYERFIX.damper;
+          cut += compactRelCap(m, regs, sub, vq, cut, fallen);
+        }
+        add(userPianoPlayRegions(sub, relAt, vq, gain * Math.pow(10, -cut / 20), tm, rg));
+      } }
       else {
         const relBase = userGainFor(100, userVelFor(100));
         for (const [dec, list] of groups) for (const r of list) add(userPianoPlayRegions([r], damperAt, vq, relBase * sfzVelGain(r.veltrack, vq) / sfzVelGain(r.veltrack, userVelFor(100)) * Math.pow(10, -dec * held / 20), tm, rg));
