@@ -46,7 +46,7 @@ export function songFeatures(q,p,bpm,bars){
 export function loadModel(J,b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0))){
   const q=new Int8Array(b64(J.int8).buffer),fb=b64(J.float32),f=new Float32Array(fb.buffer,fb.byteOffset,fb.byteLength/4),W={};
   for(const t of J.tensors){const n=t.shape.reduce((a,b)=>a*b,1);if(t.dtype==='int8'){const w=new Float32Array(n),R=t.shape[0],C=n/R;for(let r=0;r<R;r++)for(let c=0;c<C;c++)w[r*C+c]=q[t.offset+r*C+c]*f[t.scale+r];W[t.name]=w}else W[t.name]=f.slice(t.offset,t.offset+n)}
-  return{J,W}}
+  return{J,W,dec:J.dec?loadModel(J.dec,b64):null}}
 export function forward(M,F){
   const{W,J}=M,m=F.os.length,nb=F.A.length,n=F.N.length;let macs=0;
   const norm=(X,k)=>{const D=X[0].length,o=new Float32Array(X.length*D),a=W[k+'m'],s=W[k+'s'];X.forEach((r,i)=>{for(let j=0;j<D;j++)o[i*D+j]=Math.max(-5,Math.min(5,(r[j]-a[j])/s[j]))});return o};
@@ -69,21 +69,49 @@ export function forward(M,F){
     for(let j=0;j<nb;j++){a[j]=Math.exp(a[j]-mm);s+=a[j]}for(let j=0;j<nb;j++)for(let k=0;k<K;k++)out[(i*hd+h)*K+k]+=a[j]/s*V[(j*hd+h)*K+k];macs+=2*nb*K}
   const ao=lin('att.o',out,hd*K,nb);for(let i=0;i<y.length;i++)y[i]+=ao[i];
   const g=lin('o2',cat(m,[h1,H],[y,H,F.ob]),2*H,m,1),h2=tcn('g2',g,g.length/m,m),w=lin('h1',cat(n,[e,E],[h2,H,no],[h1,H,no]),E+2*H,n,1),w3=lin('h3',w,w.length/n,n,1),r=lin('h2',w3,w3.length/n,n),mu=new Float64Array(n),ls=new Float64Array(n);
-  for(let i=0;i<n;i++){mu[i]=r[2*i];ls[i]=Math.max(-3,Math.min(2,r[2*i+1]))}return{mu,ls,no,macs}}
+  for(let i=0;i<n;i++){mu[i]=r[2*i];ls[i]=Math.max(-3,Math.min(2,r[2*i+1]))}return{mu,ls,no,macs,hid:w,HD:w.length/n}}
 export function mulberry32(a){return()=>{a=(a+0x6D2B79F5)|0;let t=Math.imul(a^(a>>>15),a|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296}}
 function scales(no,ob,nb,z){
   const n=z.length,c=new Float64Array(nb),bm=new Float64Array(nb),f=[];for(let i=0;i<n;i++){const b=ob[no[i]];c[b]++;bm[b]+=z[i]}for(let b=0;b<nb;b++)if(c[b]){bm[b]/=c[b];f.push(b)}
   for(let b=0;b<nb;b++)if(!c[b]){let l=-1,r=-1;for(const j of f){if(j<b)l=j;else if(r<0)r=j}bm[b]=l<0?bm[r]:r<0?bm[l]:bm[l]+(bm[r]-bm[l])*(b-l)/(r-l)}
   const ct=bm.map((_,b)=>{const a=Math.max(0,b-2),e=Math.min(nb,b+3);let s=0;for(let k=a;k<e;k++)s+=bm[k];return s/(e-a)});return{bm,ct}}
+// 起伏的取樣器(第三輪):看得到「前面每個音實際彈得比預期大聲多少」的 GRU,輸出下一個音的分布(幾個常態分布混合)。
+// 照彈的順序走:一個起音接一個起音,和弦裡從最高音往下。x = 32 項記憶(見 train/vel/r3/gen3.py),H = 力度網路最後一層
+function makeDecoder(D,HD){
+  const{W}=D,K=D.J.K,h=D.J.h,NX=W.xm.length,hh=W['ph.bias'].length,NI=NX+hh,f=new Float64Array(NI),e=new Float64Array(h),st=new Float64Array(h),nh=new Float64Array(h),o1=new Float64Array(h),o=new Float64Array(3*K),sg=x=>1/(1+Math.exp(-x));
+  const dot=(w,r,n,x)=>{let s=0;const k=r*n;for(let j=0;j<n;j++)s+=w[k+j]*x[j];return s},nz=new Float64Array(HD),cat=new Float64Array(2*h),Wi=W['g.weight_ih_l0'],Wh=W['g.weight_hh_l0'],bi=W['g.bias_ih_l0'],bh=W['g.bias_hh_l0'];
+  return(x,H,at,tau,rnd)=>{
+    for(let j=0;j<NX;j++)f[j]=Math.max(-6,Math.min(6,(x[j]-W.xm[j])/W.xs[j]));
+    for(let j=0;j<HD;j++)nz[j]=(H[at+j]-W.hm[j])/W.hs[j];
+    for(let r=0;r<hh;r++)f[NX+r]=Math.tanh(dot(W['ph.weight'],r,HD,nz)+W['ph.bias'][r]);
+    for(let r=0;r<h;r++)e[r]=Math.tanh(dot(W['inp.weight'],r,NI,f)+W['inp.bias'][r]);
+    for(let r=0;r<h;r++){const R=sg(dot(Wi,r,h,e)+bi[r]+dot(Wh,r,h,st)+bh[r]),Z=sg(dot(Wi,h+r,h,e)+bi[h+r]+dot(Wh,h+r,h,st)+bh[h+r]);nh[r]=(1-Z)*Math.tanh(dot(Wi,2*h+r,h,e)+bi[2*h+r]+R*(dot(Wh,2*h+r,h,st)+bh[2*h+r]))+Z*st[r]}
+    st.set(nh);cat.set(e);cat.set(st,h);
+    for(let r=0;r<h;r++)o1[r]=Math.max(0,dot(W['o1.weight'],r,2*h,cat)+W['o1.bias'][r]);
+    for(let r=0;r<3*K;r++)o[r]=dot(W['o2.weight'],r,h,o1)+W['o2.bias'][r];
+    let mx=-1e9,s=0,m=0;for(let k=0;k<K;k++)mx=Math.max(mx,o[k]);const w=[];for(let k=0;k<K;k++)s+=w[k]=Math.exp(o[k]-mx);for(let k=0;k<K;k++){w[k]/=s;m+=w[k]*o[K+k]}
+    let u=rnd(),k=0;while(k<K-1&&u>=w[k])u-=w[k++];
+    const g=Math.sqrt(-2*Math.log(1-rnd()))*Math.cos(2*Math.PI*rnd());
+    return Math.max(-3.5,Math.min(3.5,m+tau*(o[K+k]-m+Math.exp(Math.max(-3.5,Math.min(1.5,o[2*K+k])))*Math.max(-2.5,Math.min(2.5,g)))))}}
 export function perform(M,q,p,bpm,bars,tau,seed,F){
-  F=F||songFeatures(q,p,bpm,bars);const{os,oe,ob}=F,{mu,ls,no,macs}=forward(M,F),n=q.length,nb=bars.length,P=M.J.ar,rnd=mulberry32(seed),[gc,gb]=M.J.gain,u=new Float64Array(n),e=new Float64Array(n);
-  if(tau>0){const mem=new Map(),hist=new Map(),E=[[0,0,24],[0,0,96],[0,0,384]],I=P.mean.length,Hh=P.b1.length,x=new Float64Array(I);let lT=0,lR=0,lB=0,tl=q[0];
-    for(let o=0;o<os.length;o++){const a=os[o],z=oe[o],t=q[a],dt=t-tl,c=z-a,bar=ob[o],pos=t-bars[bar][0];tl=t;let sm=0,up=0;for(const k of E){const d=Math.exp(-dt/k[2]);k[0]*=d;k[1]*=d}
-      for(let j=0;j<c;j++){const i=z-1-j,mm=mem.get(p[i]),h=hist.get(pos*128+p[i]),dm=mm?Math.exp(-(t-mm[0])/48):0,dh=h?Math.pow(.5,(bar-h[0]-1)/4):0;
-        [E[0][0]/(E[0][1]+1),E[1][0]/(E[1][1]+2),E[2][0]/(E[2][1]+4),lT,lR,lB,up,j?sm/j:0,j===0?1:0,j===c-1&&c>1?1:0,mm?mm[1]*dm:0,dm,h?h[1]*dh:0,dh,mu[i],ls[i]].forEach((v,k)=>{x[k]=(v-P.mean[k])/P.std[k]});
-        let f0=P.b2[0],f1=P.b2[1];for(let r=0;r<Hh;r++){let s=P.b1[r];for(let k=0;k<I;k++)s+=P.W1[r][k]*x[k];s=Math.tanh(s);f0+=P.W2[0][r]*s;f1+=P.W2[1][r]*s}
-        const g=Math.sqrt(-2*Math.log(1-rnd()))*Math.cos(2*Math.PI*rnd());u[i]=f0+Math.exp(f1)*tau*Math.max(-2.2,Math.min(2.2,g));up=u[i];sm+=up}
-      for(let i=a;i<z;i++){mem.set(p[i],[t,u[i]]);hist.set(pos*128+p[i],[bar,u[i]]);e[i]=u[i]*Math.exp(ls[i])}
+  F=F||songFeatures(q,p,bpm,bars);const{os,oe,ob}=F,{mu,ls,no,macs,hid,HD}=forward(M,F),n=q.length,nb=bars.length,rnd=mulberry32(seed),[gc,gb]=M.J.gain,u=new Float64Array(n),e=new Float64Array(n);
+  // 取樣的起伏「記得前面怎麼彈」:同一個音型再出現時,真人的彈法幾乎一樣(Pop1K7 同一小節重複:偏差相關 0.73),所以看得到前面小節同位置同一個音的偏差、同位置同角色的平均偏差、同角色 1/4、1/2、1、2 小節前的偏差
+  if(tau>0){const mem=new Map(),hist=new Map(),pr=new Map(),lag=new Map(),rm=[0,1,2,3].map(()=>[0,0]),J=new Map(),E=[[0,0,24],[0,0,96],[0,0,384]],step=makeDecoder(M.dec,HD),x=new Float64Array(M.dec.W.xm.length),pit=new Map(),pcm=new Map(),pos=new Int32Array(n),role=new Int8Array(n),sets=Array.from({length:nb},()=>new Set());
+    for(let o=0;o<os.length;o++)for(let i=os[o];i<oe[o];i++){pos[i]=q[i]-bars[ob[o]][0];role[i]=i===oe[o]-1&&p[i]>=60?0:i===os[o]&&p[i]<60?1:p[i]>=60?2:3;sets[ob[o]].add(pos[i]*128+p[i])}
+    let lT=0,lR=0,lB=0,tl=q[0],cb=ob[0],b0=0;const add=(e,v)=>{e[0]+=v;e[1]++},get=(m,k)=>{let y=m.get(k);if(!y)m.set(k,y=[0,0]);return y};
+    for(let o=0;o<os.length;o++){const a=os[o],z=oe[o],t=q[a],dt=t-tl,c=z-a,b=ob[o],L=bars[b][1];tl=t;let sm=0,up=0;
+      if(b!==cb){let m=0;if(a-b0>2){for(let i=b0;i<a;i++)m+=u[i];m/=a-b0}   // 彈完的小節放進記憶(跟那一小節平均的差)
+        for(let i=b0;i<a;i++){const v=u[i]-m,k=pos[i]*128+p[i];if(!hist.has(k))hist.set(k,[]);hist.get(k).push([cb,v]);add(get(pr,pos[i]*4+role[i]),v);add(rm[role[i]],v)}cb=b;b0=a}
+      for(const k of E){const d=Math.exp(-dt/k[2]);k[0]*=d;k[1]*=d}
+      for(let j=0;j<c;j++){const i=z-1-j,mm=mem.get(p[i]),h=hist.get(pos[i]*128+p[i]),dm=mm?Math.exp(-(t-mm[0])/48):0,y=pr.get(pos[i]*4+role[i])||[0,0],w=rm[role[i]];let bj=0,bv=0,sw=0,sv=0;
+        if(h)for(const[B,v]of h.slice(-24)){const k=B*nb+b;let s=J.get(k);if(s===undefined){let g=0;for(const e of sets[B])if(sets[b].has(e))g++;J.set(k,s=g/(sets[B].size+sets[b].size-g))}if(s>=bj){bj=s;bv=v}const g=s*s+.02;sw+=g;sv+=g*v}
+        [E[0][0]/(E[0][1]+1),E[1][0]/(E[1][1]+2),E[2][0]/(E[2][1]+4),lT,lR,lB,up,j?sm/j:0,j===0?1:0,j===c-1&&c>1?1:0,mm?mm[1]*dm:0,dm,mu[i],ls[i],bv*bj,bj,sv/(sw+.05),sw/(sw+.05),bv*bj**4,bj**4,y[0]/(y[1]+3),y[1]/(y[1]+3),w[0]/(w[1]+20),role[i]===0?1:0].forEach((v,k)=>{x[k]=v});
+        [L>>2,L>>1,L,2*L].forEach((d,k)=>{const g=lag.get((t-d)*4+role[i]);x[24+2*k]=g?g[0]/g[1]:0;x[25+2*k]=g?1:0});
+        // 前一個十六分/八分音符、4 與 8 小節前的同角色;這個鍵、這個音名整首到目前為止平均偏大聲還是偏小聲(真人同一個鍵會一直偏同一邊)
+        if(x.length>32){[3,L>>3,4*L,8*L].forEach((d,k)=>{const g=lag.get((t-d)*4+role[i]);x[32+2*k]=g?g[0]/g[1]:0;x[33+2*k]=g?1:0});const y1=pit.get(p[i])||[0,0],y2=pcm.get(p[i]%12)||[0,0];x[40]=y1[0]/(y1[1]+3);x[41]=y1[1]/(y1[1]+3);x[42]=y2[0]/(y2[1]+6);x[43]=y2[1]/(y2[1]+6)}
+        u[i]=step(x,hid,i*HD,tau,rnd);up=u[i];sm+=up}
+      for(let i=a;i<z;i++){mem.set(p[i],[t,u[i]]);add(get(lag,t*4+role[i]),u[i]);add(get(pit,p[i]),u[i]);add(get(pcm,p[i]%12),u[i]);e[i]=(u[i]+(M.J.dec.bias?M.J.dec.bias[role[i]]:0))*Math.exp(ls[i])}   // bias:逐音生成時會慢慢偏向旋律(每個音很小、但一直同方向),照驗證曲量到的平均扣回來
+     
       lT=u[z-1];if(c>1)lB=u[a];if(c>2)lR=(sm-u[a]-u[z-1])/(c-2);for(const k of E){k[0]+=sm/Math.sqrt(c);k[1]+=Math.sqrt(c)}}}
   const A=scales(no,ob,nb,mu),R=scales(no,ob,nb,e),z=new Float64Array(n);for(let i=0;i<n;i++){const b=ob[no[i]];z[i]=gc*A.ct[b]+gb*(A.bm[b]-A.ct[b])+(mu[i]-A.bm[b])+(e[i]-R.bm[b])}
-  return{mu,ls,z,macs}}
+  return{mu,ls,z,macs,u}}

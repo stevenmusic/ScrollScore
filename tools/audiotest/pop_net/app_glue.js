@@ -1,13 +1,16 @@
 /* 真人演奏神經網路(NN_PERF,使用者 2026-12:「自主深度學習,訓練模型,模擬真人彈奏的情感,主要用於流行歌彈奏」;只用在非古典的鋼琴):
    三個小網路,都只看樂譜(音高、位置、速度),用 Pop1K7 的真人流行鋼琴翻彈訓練(CC BY 4.0;訓練程式與說明見 tools/audiotest/pop_net/README.md):
-   ① 力度:每個音比整首平均大聲/小聲多少(標準化,× scale 7 = 真人的力度起伏)② 速度:每拍的慢慢推移 ③ 先後:同時彈的音各早晚幾毫秒。
+   ① 力度:每個音比整首平均大聲/小聲多少(標準化,× scale 8.5 = 真人的力度起伏)② 速度:每拍的慢慢推移 ③ 先後:同時彈的音各早晚幾毫秒。
    段落大小聲仍以 App 的規則為主(使用者聽過、選過的),網路取代「每小節模型」的預測與「小節裡每個音的輕重」;
+   網路開著時保護只管「比真人還少見」的突出:伴奏比旋律大 14 以上(onTop)、八度的低音比上面大 10 以上(bassOct)、伴奏和弦高出附近 9 以上(accUp)、
+   右手平均沒比左手大 3.5(hands,真人最少的一成);超過的部分收掉六成(keep 0.4)。真人範圍內不動——左右手比例、和弦裡誰大聲,網路已經從真人學到了,規則再壓一次反而聽得出來。
    後面所有保護(導歌往上、段落銜接、副歌不變小、開頭/安靜處下限、伴奏和弦不突出、低音、重音、右手比左手大聲)照舊。
    網路用原調的音高、譜上寫的速度,所以移調、改速度滑桿不會改變演奏。目前預設關閉(使用者 2026-12-23:「先放上去,但預設關閉」),網址加 ?nn=1 才用;程式裡用 window.NN_PERF_OVERRIDE({ on:true }) */
-const NN_PERF = Object.assign({ on: false, scale: 7, within: 1.1, bar: 0.75, barMarks: 0.35, tau: 0.7, tempo: 2, async: 1, asyncSpread: 1, asyncCap: 25, minNotes: 24 }, window.NN_PERF_OVERRIDE || {});
+const NN_PERF = Object.assign({ on: false, scale: 8.5, within: 1, line: 1, lineTop: 99, hands: 3.5, onTop: -14, bassOct: 10, accUp: 9, accDown: 11, keep: 0.4, range: 0.6, bar: 0.75, barMarks: 0.35, tau: 1, tempo: 2.5, tempoLo: -0.08, tempoHi: 0.024, tempoRise: 0.02, tempoFall: 0.05, async: 1, asyncSpread: 1, asyncCap: 25, minNotes: 24 }, window.NN_PERF_OVERRIDE || {});
 try { const q = new URLSearchParams(location.search).get("nn"); if (q === "0") NN_PERF.on = false; else if (q === "1") NN_PERF.on = true; } catch (e) {}
 let nnCache = null, nnModels = null;
 function nnOn(){ return NN_PERF.on && NN_VEL_MODEL && classicalProbInfo().p < 0.5; }
+function nnActive(){ return nnOn() && nnScore().ok; }   // 這首真的用網路(太短的曲子照舊規則)
 // 樂譜 → 網路的輸入(照演奏順序,反覆記號已展開)。同一時間同一個鍵(兩個聲部重疊)算一個音;倚音、裝飾音不算
 function nnScore(){
   if (nnCache && nnCache.events === events) return nnCache;
@@ -51,7 +54,10 @@ function nnVelocity(){
   c.z = r.z; c.zb = new Map(); const s = {}, k = {};
   N.forEach((x, i) => { s[x.bar] = (s[x.bar] || 0) + r.z[i]; k[x.bar] = (k[x.bar] || 0) + 1; });
   for (const b in s) c.zb.set(+b, s[b] / k[b]);
-  c.of = new Map(); N.forEach((x, i) => { for (const n of x.refs) c.of.set(n, r.z[i] - c.zb.get(x.bar)); });
+  // 小節裡的輕重分兩份:旋律/伴奏整體差多少(× within)、同一個角色裡音和音之間的起伏(× line)
+  const rs = {}, role = x => x.bar * 2 + (x.refs.some(n => n.pmel) ? 1 : 0);
+  N.forEach((x, i) => { const e = rs[role(x)] = rs[role(x)] || [0, 0]; e[0] += r.z[i]; e[1]++; });
+  c.of = new Map(); N.forEach((x, i) => { const e = rs[role(x)], m = e[0] / e[1], v = [m - c.zb.get(x.bar), r.z[i] - m]; for (const n of x.refs) c.of.set(n, v); });
   return c;
 }
 // 取代 popBarModel:小節平均 = App 規則與網路混合(都先標準化,再照 App 的起伏大小換回來),小節裡的輕重 = 網路 + 譜上寫的漸強漸弱
@@ -62,20 +68,34 @@ function nnApplyVelocity(hasMarks){
   const idx = [...B.keys()].sort((a, b) => a - b), A = idx.map(i => B.get(i).v / B.get(i).k), Z = idx.map(i => c.zb.get(i));
   const st = a => { const m = a.reduce((s, x) => s + x, 0) / a.length, d = Math.sqrt(a.reduce((s, x) => s + (x - m) ** 2, 0) / a.length) || 1; return [a.map(x => (x - m) / d), m, d]; };
   const [za, ma, da] = st(A), [zn] = st(Z), [zm] = st(za.map((x, i) => (1 - w) * x + w * zn[i]));
-  // 小節平均放在小節中點、中間內插(不會在小節線跳一階)。內插後的小節平均跟目標差的部分留給網路的小節內起伏
-  const T = idx.map((_, i) => ma + da * zm[i]), at = new Map(idx.map((m, i) => [m, i]));
+  // 每小節「App 要的大小 − 網路自己的大小」放在小節中點、中間內插(不會在小節線跳一階)。只內插這個差:網路的音本來就會慢慢漸強漸弱,
+  // 以前內插整個小節平均,小節裡的漸強漸弱等於算了兩次
+  // lineTop:超過的部分只留四成(99 = 不收;新的起伏模型突出的音跟真人一樣多)
+  const top = x => { const y = x * NN_PERF.line, k = NN_PERF.lineTop; return y > k ? k + 0.4 * (y - k) : y; };
+  const T = idx.map((_, i) => ma + da * zm[i]), at = new Map(idx.map((m, i) => [m, i])), G = T.map((x, i) => x - NN_PERF.scale * Z[i]);
   for (const ev of events) for (const n of ev.notes) {
     if (!c.of.has(n) || n.pvel == null) continue;
     const i = at.get(ev.mIdx), b = B.get(ev.mIdx), ps = i + Math.max(0, Math.min(1, (ev.barPos || 0) / (ev.barLen || 1)));
-    n.pvel = Math.max(8, Math.min(124, barGlide(T, ps) + NN_PERF.scale * NN_PERF.within * c.of.get(n) + (n._lvl || 0) - b.l / b.k));
+    n.pvel = Math.max(8, Math.min(124, barGlide(G, ps) + NN_PERF.scale * (Z[i] + NN_PERF.within * c.of.get(n)[0] + top(c.of.get(n)[1])) + (n._lvl || 0) - b.l / b.k));
   }
   return true;
+}
+// 整首大小聲的範圍(NN_PERF.range):1 = 照 App 的段落起伏(使用者選過的寬動態,每小節力度的標準差約 11);0.5 左右 = 流行鋼琴翻彈真人的幅度(約 6);0.6 = 使用者選的折衷(2026-12-23)。
+// 只縮每小節平均離整首平均的距離(小節中點內插),小節裡的輕重不變;譜上寫的力度記號、漸強漸弱(_lvl)不縮
+function nnRange(){
+  const k = NN_PERF.range; if (k === 1 || !nnActive()) return;
+  const B = new Map(); let S = 0, C = 0;
+  for (const ev of events) for (const n of ev.notes) { if (n.drum || !n.freq || n.pvel == null) continue; let b = B.get(ev.mIdx); if (!b) B.set(ev.mIdx, b = [0, 0]); const v = n.pvel - (n._lvl || 0); b[0] += v; b[1]++; S += v; C++; }
+  if (!C) return;
+  const idx = [...B.keys()].sort((a, b) => a - b), D = idx.map(i => (k - 1) * (B.get(i)[0] / B.get(i)[1] - S / C)), at = new Map(idx.map((m, i) => [m, i]));
+  for (const ev of events) { if (!at.has(ev.mIdx)) continue; const d = barGlide(D, at.get(ev.mIdx) + Math.max(0, Math.min(1, (ev.barPos || 0) / (ev.barLen || 1))));
+    for (const n of ev.notes) if (!n.drum && n.freq && n.pvel != null) n.pvel = Math.max(8, Math.min(124, n.pvel + d)); }
 }
 // 同時彈的音的先後(取代 pianoVelocityAsync / popChordSpread 的亂數與兩手各自的偏移)。最高音在拍點上;譜上寫的琶音不動
 function nnApplyAsync(multiStaff){
   const c = nnScore(); if (!c.ok || !(NN_PERF.async > 0)) return false;
   const N = c.notes, v = N.map(x => Math.max(...x.refs.map(n => n.pvel || 60)));
-  const ms = NNP.asynchrony(nnModels.async, N.map(x => x.fq), N.map(x => x.p), v, c.felt, NN_PERF.async, NN_PERF.asyncSpread, NN_PERF.asyncCap, 1, NNP.mulberry32(1), i => N[i].roll);
+  const ms = NNP.asynchrony(nnModels.async, N.map(x => x.fq), N.map(x => x.p), v, c.felt, NN_PERF.async, NN_PERF.asyncSpread, NN_PERF.asyncCap, 1, NNP.mulberry32(1), i => N[i].roll, i => N[i].q - c.bars[N[i].bar][0]);
   N.forEach((x, i) => { if (!x.roll) for (const n of x.refs) n.pdt = ms[i] / 1000; });
   // 正在彈等距快速單音音型的那隻手留在拍點上(連續的十六分音符要平均;跟 pianoVelocityAsync 同一條規則)
   const run = pianoRunHands(multiStaff);
@@ -85,10 +105,10 @@ function nnApplyAsync(multiStaff){
 // 每個事件的速度倍率(< 1 慢);取代彈性速度模型對非古典的預測。譜上 rit./延長記號/a tempo、曲尾漸慢、快歌縮小照舊在後面處理
 function nnTempoMult(scale){
   const c = nnScore(); if (!c.ok || !(NN_PERF.tempo > 0)) return null;
-  const N = c.notes, r = c.tempo || (c.tempo = NNP.tempoCurve(nnModels.tempo, N.map(x => x.fq), N.map(x => x.p), c.felt, c.bpb)), y = r.logTempo;
+  const N = c.notes, r = c.tempo || (c.tempo = NNP.tempoCurve(nnModels.tempo, N.map(x => x.fq), N.map(x => x.p), c.felt, c.bpb, NN_PERF.tempo, NN_PERF.tempoLo, NN_PERF.tempoHi, NN_PERF.tempoRise, NN_PERF.tempoFall)), y = r.logTempo;
   return events.map(ev => {
     const b = c.beat[ev.mIdx]; if (!b) return 1;
     const x = b.b0 + (ev.tWhole - b.s) / b.len - r.firstBeat - 0.5, i = Math.floor(x), f = x - i, g = k => y[Math.max(0, Math.min(y.length - 1, k))];
-    return Math.exp(NN_PERF.tempo * scale * (g(i) * (1 - f) + g(i + 1) * f));
+    return Math.exp(scale * (g(i) * (1 - f) + g(i + 1) * f));
   });
 }
