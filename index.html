@@ -15279,10 +15279,26 @@ const compactKeys = [
    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-0.5,0,-2,-1.5,3,0.5,1,0,-0.5,-1.5,-2,-0.5,-1.5,0.5,-0.5,0,0.5,0.5,2,1,0,-1.5,-0.5,-1.5,1,1,0,0.5,-2,-2,-1,-1,1,-0.5,0,0.5,0.5,0,-0.5,0,0,0,0,-0.5,0,0,0,0,0.5,0,0,0,-0.5,0,-0.5,0.5,0,0.5,0.5,-1.5,0,0,0.5,-0.5,0,0,-1.5,0,0,-1,0,0],
    [0,0,0,0,0,0,0,0,0,0,0.5,0,0,0,-0.5,0,0,0,0,0,0,-0.5,0,0,1,0,0,0,0,0,0,0,0,0,-0.5,-1,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,-1,0,0,-2,-2.5,0,0,0,0,0.5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]]
 ];
+/* 300 Grand Compact 高低音平衡(2026-12-24;只用在 isCompactPiano):同樣力度時這台琴的低音區比內建鋼琴的分布大約 3 dB、C5~C6 小 3~5 dB(K 加權,真實錄音量的),
+   所以旋律常被左手蓋住:測試譜 68 個同時起音,照力度旋律應該比伴奏大 2.2 dB,實際小 2.1 dB。
+   每個鍵一個固定的 dB:高低音的斜度只修一半(低音最多 −1.5、高音最多 +3.5,C4 不動),再補第一輪之後仍離鄰鍵太遠的鍵。
+   用固定的逐鍵音量而不是加大 compactChordBalance:那個只在旋律同時起音時才壓伴奏,壓多了左手會忽大忽小。重算:tools/audiotest/compact/fit_balance.py */
+const COMPACT_BALANCE = Object.assign({ amt: 1 }, window.COMPACT_BALANCE_OVERRIDE || {});
+const compactBalance = [
+  [-1.5,-1.5,-1.5,-1.5,-1.5,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1.5,-1.5,-1.5,-1.5,-2,-2,-1.5,-2,-1.5,-1.5,-0.5,-1,-1,-0.5,-0.5,-0.5,-0.5,0,0,-0.5,-1,-1,0,0,0,0,0,0,0.5,0.5,-0.5,0.5,0,0.5,1,0.5,1,2,1.5,1.5,1.5,2,2.5,2.5,2.5,3,3.5,3.5,2,2.5,4.5,2.5,3,2,1,1.5,1.5,2.5,1,2.5,2.5,1,2.5,2.5,3.5,1.5,2.5,2,1.5,1,1,0,0.5,0],
+  [-1.5,-1.5,-1.5,-1.5,-1.5,-1,-1,-1,-1,-1,-0.5,-1,-0.5,-1,-1,-1.5,-2,-1.5,-2,-2.5,-1.5,-2,-1.5,-1.5,-0.5,-1,-1,-0.5,-0.5,-0.5,-0.5,-0.5,-0.5,-0.5,-0.5,-0.5,0,0,0,0,0,0,0.5,0.5,-0.5,-0.5,0.5,0,1.5,0,0.5,2.5,2,1.5,2,2,2.5,2.5,2.5,3,3,3,3,2.5,3,2,3,1.5,1,1.5,1,3,1.5,2.5,2.5,0.5,2,2.5,3,2,2.5,1.5,1.5,1,1,0.5,0.5,0]
+];
+// 高音偏小主要在輕彈(C5~C6 輕彈時比 C4 多小 5~10 dB,重彈只多小 2~3 dB):表裡往上補的部分,力度 25 以下 ×1.4、60 ×0.8、90 以上 ×0.35。
+// 第一版不分力度,重彈的高音(83、84、88)反而比旋律該有的大 4~6 dB。表已經算進錄音,這裡只補差額,照力度連續變
+function compactBalanceVel(key, pedal, vel){
+  const up = Math.max(0, compactBalance[pedal ? 1 : 0][key - 21] || 0);
+  const f = vel <= 25 ? 1.4 : vel <= 60 ? 1.4 - (vel - 25) / 35 * 0.6 : vel <= 90 ? 0.8 - (vel - 60) / 30 * 0.45 : 0.35;
+  return up * (f - 1) * COMPACT_BALANCE.amt;
+}
 function compactKeyTone(b, key, pedal){
   const T = compactKeys[pedal ? 1 : 0], i = key - 21, A = COMPACT_KEYTONE.amt;
-  if (!(A > 0) || i < 0 || i > 87) return b;
-  const g = Math.pow(10, T[0][i] * A / 20), sr = b.sampleRate, f0 = 440 * Math.pow(2, (key - 69) / 12);
+  if (i < 0 || i > 87) return b;
+  const g = Math.pow(10, (T[0][i] * A + compactBalance[pedal ? 1 : 0][i] * COMPACT_BALANCE.amt) / 20), sr = b.sampleRate, f0 = 440 * Math.pow(2, (key - 69) / 12);
   const eq = [[f0, T[1][i] * A], [2 * f0, T[2][i] * A]].filter(e => e[1] && e[0] < sr * 0.45).map(([f, db]) => {   // RBJ peaking
     const a = Math.pow(10, db / 40), w = 2 * Math.PI * f / sr, al = Math.sin(w) / (2 * COMPACT_KEYTONE.q), c = -2 * Math.cos(w), n = 1 + al / a;
     return [(1 + al * a) / n, c / n, (1 - al * a) / n, (1 - al / a) / n];
@@ -15374,7 +15390,7 @@ function compactLayerGain(r, vel){
   const oct = Math.max(0, (r.lokey - 24) / 12), a = Math.floor(oct);
   const step = steps[a][j] + (steps[Math.ceil(oct)][j] - steps[a][j]) * (oct - a);
   const db = delta * step / (center(j + 1) - center(j));
-  return Math.pow(10, (Math.max(-3, Math.min(3, db)) + compactFixDb(compactLayerFix[r.locc64 >= 64 ? 1 : 0], r.lokey, i) * COMPACT_LAYERFIX.amt) / 20);
+  return Math.pow(10, (Math.max(-3, Math.min(3, db)) + compactBalanceVel(r.lokey, r.locc64 >= 64, vel) + compactFixDb(compactLayerFix[r.locc64 >= 64 ? 1 : 0], r.lokey, i) * COMPACT_LAYERFIX.amt) / 20);
 }
 /* 層內音量平滑(USER_PIANO.layerSmooth,2026-11 使用者:「左手比右手小聲有加上去嗎?所有通用規則都要加上」):
    amp_veltrack=0(照錄音原本大小,300 Grand)的音源,力度只決定用哪一層,同一層裡音量完全一樣 → 演奏規則裡幾個力度的差(左右手平衡、重音、漸強、
