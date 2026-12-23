@@ -12270,7 +12270,7 @@ return { pedalFeatures, loadPedal, pedalRun };
    右手平均沒比左手大 3.5(hands,真人最少的一成);超過的部分收掉六成(keep 0.4)。真人範圍內不動——左右手比例、和弦裡誰大聲,網路已經從真人學到了,規則再壓一次反而聽得出來。
    後面所有保護(導歌往上、段落銜接、副歌不變小、開頭/安靜處下限、伴奏和弦不突出、低音、重音、右手比左手大聲)照舊。
    網路用原調的音高、譜上寫的速度,所以移調、改速度滑桿不會改變演奏。目前預設關閉(使用者 2026-12-23:「先放上去,但預設關閉」),網址加 ?nn=1 才用;程式裡用 window.NN_PERF_OVERRIDE({ on:true }) */
-const NN_PERF = Object.assign({ on: false, scale: 8.5, within: 1, line: 1, lineTop: 99, hands: 3.5, onTop: -14, bassOct: 10, accUp: 9, accDown: 11, keep: 0.4, range: 0.6, bar: 0.75, barMarks: 0.35, tau: 1, tempo: 1, flowTries: 16, flowBlend: 0.8, flowLo: -0.15, flowHi: 0.09, flowRise: 0.035, onset: 1, onsetLevel: -0.2, onsetRun: 0.5, runSec: [0.26, 0.4], onsetCap: 0.2, async: 1, asyncSpread: 1, asyncCap: 25, minNotes: 24 }, window.NN_PERF_OVERRIDE || {});
+const NN_PERF = Object.assign({ on: false, scale: 8.5, within: 1, line: 1, lineTop: 99, hands: 3.5, onTop: -14, bassOct: 10, accUp: 9, accDown: 11, keep: 0.4, range: 0.6, bar: 0.75, barMarks: 0.35, tau: 1, tempo: 1, flowTries: 16, flowBlend: 0.8, flowLo: -0.15, flowHi: 0.09, flowRise: 0.035, onset: 1, onsetLevel: 0.4, onsetRun: 0.35, runSec: [0.26, 0.4], onsetCap: 0.2, async: 1, asyncSpread: 1, asyncCap: 25, minNotes: 24 }, window.NN_PERF_OVERRIDE || {});
 try { const q = new URLSearchParams(location.search).get("nn"); if (q === "0") NN_PERF.on = false; else if (q === "1") NN_PERF.on = true; } catch (e) {}
 let nnCache = null, nnModels = null;
 function nnOn(){ return NN_PERF.on && NN_VEL_MODEL && classicalProbInfo().p < 0.5; }
@@ -13285,8 +13285,11 @@ function popMelodyOnTop(margin = POP_ONTOP.margin, keep = 0){   // keep:超過 m
     for (const n of others) if (n.pvel > cap) n.pvel = clampV(cap + keep * (n.pvel - cap));
   }
 }
-function pianoWideChordRoll(multiStaff){
-  const F = PIANO_FEEL, nextOn = {};
+// topOnBeat(演奏網路開著時):最高音留在拍點上,下面的音提早(跟琶音「最後一個音落在拍上」一樣);以前最低音在拍上、旋律跟著晚 30ms,
+// 拍點上的旋律平均晚 6ms,把網路給的起音早晚蓋掉
+function pianoWideChordRoll(multiStaff, topOnBeat){
+  const F = PIANO_FEEL, nextOn = {}, prevOn = new Map();
+  if (topOnBeat) { const last = {}; for (const ev of events) for (const h of new Set(ev.notes.filter(n => !n.drum && n.freq).map(n => multiStaff ? (n.staff || 1) : 1))) { prevOn.set(ev, Object.assign(prevOn.get(ev) || {}, { [h]: last[h] })); last[h] = ev.tWhole; } }
   for (let i = events.length - 1; i >= 0; i--) {
     const ev = events[i], hands = {};
     for (const n of ev.notes) if (!n.drum && n.freq && n.rollIndex == null && !ev.arpCount) { const h = multiStaff ? (n.staff || 1) : 1; (hands[h] = hands[h] || []).push(n); }
@@ -13295,13 +13298,15 @@ function pianoWideChordRoll(multiStaff){
       if (freqToMidi(ns[ns.length - 1].freq) - lo > F.reach) {
         const groups = [[ns[0]]];
         for (const n of ns.slice(1)) { const g = groups[groups.length - 1]; if (freqToMidi(n.freq) - freqToMidi(g[0].freq) <= F.reach) g.push(n); else groups.push([n]); }
-        const room = nextOn[h] != null ? spanSec(ev.tWhole, nextOn[h] - ev.tWhole) : 1;
+        const pv = topOnBeat ? prevOn.get(ev)[h] : null;
+        const room = topOnBeat ? (pv != null ? spanSec(pv, ev.tWhole - pv) : 1) : nextOn[h] != null ? spanSec(ev.tWhole, nextOn[h] - ev.tWhole) : 1;
         const gap = Math.min(F.rollGap, room * F.rollMaxFrac / Math.max(1, groups.length - 1));
         let d = 0;
         groups.forEach((g, k) => {
           if (k) d += gap * (1 + (seededRand01(ev.tWhole * 31.7 + k * 7.3 + +h) * 2 - 1) * F.rollJit / F.rollGap);
           for (const n of g) n.pdt = (n.pdt || 0) + d;
         });
+        if (topOnBeat) for (const n of ns) n.pdt -= d;
       }
       nextOn[h] = ev.tWhole;
     }
@@ -13911,7 +13916,7 @@ function computePianoDynamics(){
   // 非古典:同時彈的音誰先誰後由網路決定(NN_PERF);飄移改成兩手一起(false),兩手的先後交給網路
   const nnAsync = pop && nnOn() && nnApplyAsync(multiStaff);
   if (!nnAsync) pianoVelocityAsync(multiStaff);
-  pianoWideChordRoll(multiStaff);
+  pianoWideChordRoll(multiStaff, nnAsync);
   const nnFlow = pop && nnOn() && nnApplyOnsets();   // 演奏網路開著:每個起音早一點、晚一點由網路決定(NN_FLOW_MODEL),規則的漂移與律動感不用
   if (pop && !nnFlow) pianoHandDrift(multiStaff && !nnAsync);
   if (pop && !nnAsync) popChordSpread(multiStaff);
