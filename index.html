@@ -12270,7 +12270,7 @@ return { pedalFeatures, loadPedal, pedalRun };
    右手平均沒比左手大 3.5(hands,真人最少的一成);超過的部分收掉六成(keep 0.4)。真人範圍內不動——左右手比例、和弦裡誰大聲,網路已經從真人學到了,規則再壓一次反而聽得出來。
    後面所有保護(導歌往上、段落銜接、副歌不變小、開頭/安靜處下限、伴奏和弦不突出、低音、重音、右手比左手大聲)照舊。
    網路用原調的音高、譜上寫的速度,所以移調、改速度滑桿不會改變演奏。目前預設關閉(使用者 2026-12-23:「先放上去,但預設關閉」),網址加 ?nn=1 才用;程式裡用 window.NN_PERF_OVERRIDE({ on:true }) */
-const NN_PERF = Object.assign({ on: false, scale: 8.5, within: 1, line: 1, lineTop: 99, hands: 3.5, onTop: -14, bassOct: 10, accUp: 9, accDown: 11, keep: 0.4, range: 0.6, bar: 0.75, barMarks: 0.35, tau: 1, tempo: 1, flowTries: 16, flowBlend: 0.8, flowLo: -0.15, flowHi: 0.09, flowRise: 0.035, onset: 1, onsetLevel: 0.4, onsetRun: 0.35, runSec: [0.26, 0.4], onsetCap: 0.2, async: 1, asyncSpread: 1, asyncCap: 25, minNotes: 24 }, window.NN_PERF_OVERRIDE || {});
+const NN_PERF = Object.assign({ on: false, scale: 8.5, within: 1, line: 1, lineTop: 99, hands: 3.5, onTop: -14, bassOct: 10, accUp: 9, accDown: 11, keep: 0.4, range: 0.6, bar: 0.75, barMarks: 0.35, tau: 1, tempo: 1, flowTries: 16, flowBlend: 0.8, flowLo: -0.15, flowHi: 0.09, flowRise: 0.05, flowSharp: 0.7, onset: 1, onsetLevel: 0.8, onsetGrid: 0, onsetRun: 0.25, runSec: [0.26, 0.4], onsetCap: 0.2, async: 1, asyncSpread: 1, asyncCap: 25, minNotes: 24 }, window.NN_PERF_OVERRIDE || {});
 try { const q = new URLSearchParams(location.search).get("nn"); if (q === "0") NN_PERF.on = false; else if (q === "1") NN_PERF.on = true; } catch (e) {}
 let nnCache = null, nnModels = null;
 function nnOn(){ return NN_PERF.on && NN_VEL_MODEL && classicalProbInfo().p < 0.5; }
@@ -12372,17 +12372,19 @@ function nnApplyAsync(multiStaff){
 }
 // 每個事件的速度倍率(< 1 慢);取代彈性速度模型對非古典的預測。譜上 rit./延長記號/a tempo、曲尾漸慢、快歌縮小照舊在後面處理。
 // 第二代(NN_FLOW_MODEL,flow.mjs):每半小節一個速度,一個接一個生成,看得到前面怎麼彈、同樣的段落上次怎麼彈、這裡彈多大聲;
-// 試彈 flowTries 種,挑最像「平均會怎麼彈」的那一種。半小節之間內插,不會突然換速度;每半小節最多加快 flowRise
+// 試彈 flowTries 種,挑最像「平均會怎麼彈」的那一種。半小節之間內插,不會突然換速度(flowSharp 把內插抹掉的差別補回來);每半小節最多加快 flowRise
 function nnFlowScore(){
   const c = nnScore(); if (!c.ok || c.flow) return c.flow;
   nnRawVelocity();   // 只要音本身的大小(這時還沒分旋律/伴奏)
   if (!nnModels.flow) nnModels.flow = NNP.loadFlow(NN_FLOW_MODEL);
   const N = c.notes, q = N.map(x => Math.round(x.fq)), p = N.map(x => x.p), X = NN_PERF;
   const o = q.map((_, i) => i).sort((a, b) => q[a] - q[b] || p[a] - p[b]), at = a => o.map(i => a[i]), Q = at(q), P = at(p), Z = at(c.z);
-  const t = NNP.flowTempo(nnModels.flow, Q, P, Z, c.felt, c.bpb, X.flowTries, X.flowBlend, 1, 1), y = t.y;
+  const t = NNP.flowTempo(nnModels.flow, Q, P, Z, c.felt, c.bpb, X.flowTries, X.flowBlend, 1, 1), y0 = Array.from(t.y), L = y0.length - 1, y = t.y;
+  // flowSharp:訓練資料的速度是從錄音「擬合」出來的,本來就被抹平一次,App 彈出來再被抹平一次 → 先把半小節之間的差別放大一點補回來
+  for (let i = 0; i <= L; i++) y[i] = y0[i] + X.flowSharp * (y0[i] - (y0[Math.max(0, i - 1)] + y0[i] + y0[Math.min(L, i + 1)]) / 3);
   for (let i = 0; i < y.length; i++) y[i] = Math.max(X.flowLo, Math.min(X.flowHi, y[i]));
   for (let i = 1; i < y.length; i++) y[i] = Math.min(y[i], y[i - 1] + X.flowRise);
-  const e = NNP.flowOnsets(nnModels.flow, Q, P, Z, c.felt, t, c.bpb === 3 ? 36 : 48, X.onsetLevel, 1, 1);
+  const e = NNP.flowOnsets(nnModels.flow, Q, P, Z, c.felt, t, c.bpb === 3 ? 36 : 48, X.onsetLevel, 1, 1, X.onsetGrid);
   return c.flow = { t, e, q: Q, order: o };
 }
 function nnTempoMult(scale){
@@ -12631,8 +12633,8 @@ function flowTempo(M,q,p,vel,bpm,bpb=4,S=16,blend=.8,tau=1,seed=1){
   const sm=(a,w)=>Array.from(a,(_,t)=>{let s=0;for(let i=t-w;i<=t+w;i++)s+=a[fClip(i,0,n-1)];return s/(2*w+1)}),loc=a=>{const x=sm(a,1),l=sm(x,8);return x.map((v,t)=>v-l[t])},cor=(a,b)=>{const u=fStd(a),v=fStd(b);return u.reduce((s,x,i)=>s+x*v[i],0)/n},lm=loc(mean),mm=fMed(mean);
   let best=Y[0],bc=-2;for(const y of Y){const c=cor(loc(y),lm);if(c>bc){bc=c;best=y}}const by=fMed(best);
   return{firstBeat:b0,start:b0+s0,len,nb,y:Array.from(best,(v,t)=>mean[t]-mm+blend*(v-by-(mean[t]-mm))),mean,raw:Y}}
-// 每個起音(同時間的音算一個)的早晚(秒,正 = 晚)
-function flowOnsets(M,q,p,vel,bpm,T,barLen=48,level=0,tau=1,seed=1){
+// 每個起音(同時間的音算一個)的早晚(秒,正 = 晚)。grid 1 = 記憶裡也加上轉譜的 32ms 格子誤差(訓練時的樣子);0 = 不加,比較像真人
+function flowOnsets(M,q,p,vel,bpm,T,barLen=48,level=0,tau=1,seed=1,grid=0){
   q=Array.from(q,Math.round);const z=fStd(vel),n=q.length,st=[],per=60/bpm,A=M.J.onset,nets=M.onset;for(let i=0;i<n;i++)if(!i||q[i]!==q[i-1])st.push(i);const G=st.length,b0=T.firstBeat,u=st.map(i=>q[i]-b0*12);st.push(n);
   const g=u.map((_,k)=>{const a=st[k],e=st[k+1],P=p.slice(a,e);let ht=a;for(let i=a;i<e;i++)if(p[i]>p[ht])ht=i;return{top:Math.max(...P),bot:Math.min(...P),n:e-a,nl:P.filter(x=>x<60).length,vm:z.slice(a,e).reduce((s,x)=>s+x,0)/(e-a),vt:z[ht],set:new Set(P.map(x=>x%12+(x<60?12:0)))}});
   const nb=T.nb,cnt=new Array(nb).fill(0),bt=u.map(a=>Math.min(Math.floor(a/12),nb-1)),mp=new Map(u.map((a,k)=>[a,k])),prev=[],next=[];bt.forEach(b=>cnt[b]++);
@@ -12646,10 +12648,10 @@ function flowOnsets(M,q,p,vel,bpm,T,barLen=48,level=0,tau=1,seed=1){
   // 同一個位置、最像的前面那一小節:上次在這裡是早還是晚
   const bars=new Map();u.forEach((a,k)=>{const ab=a+b0*12,b=Math.floor(ab/barLen);if(!bars.has(b))bars.set(b,new Map());bars.get(b).set(fMod(ab,barLen),k)});const ks=[...bars.keys()].sort((a,b)=>a-b),m=new Int32Array(G).fill(-1),sim=new Float32Array(G);
   ks.forEach((b,j)=>{const A1=bars.get(b);let bs=0,bh=null;for(let h=0;h<j;h++){const B1=bars.get(ks[h]);let c=0,r=0;for(const[s,k]of A1)if(B1.has(s)){r++;if(g[B1.get(s)].top===g[k].top)c++}const w=A1.size+B1.size,v=c/Math.max(1,w-c)+.5*r/Math.max(1,w-r);if(v>=bs){bs=v;bh=B1}}if(bh&&bs>.3)for(const[s,k]of A1)if(bh.has(s)){m[k]=bh.get(s);sim[k]=bs/1.5}});
-  const E=nets.map(N=>fEncode(N,X,A.dil)),rnd=mulberry32(seed+77),Q=1.6,hs=new Float64Array(G),out=new Float64Array(G),sl=new Map(),h=nets.map(N=>new Float32Array(N.bh.length/3));let v=1.5;
+  const E=nets.map(N=>fEncode(N,X,A.dil)),rnd=mulberry32(seed+77),Q=1.6*grid,hs=new Float64Array(G),out=new Float64Array(G),sl=new Map(),h=nets.map(N=>new Float32Array(N.bh.length/3));let v=1.5;
   for(let t=0;t<G;t++){const H=new Array(10).fill(0),j=m[t],s=fMod(u[t]+b0*12,barLen),e=sl.get(s)||[0,0];sl.set(s,e);for(let k=0;k<4;k++)if(t>k)H[k]=hs[t-1-k];if(j>=0){H[4]=hs[j];if(j)H[5]=hs[j-1]}H[6]=sim[t];H[7]=e[0]/(e[1]+3);H[8]=Math.log1p(e[1])/3;H[9]=v-1.5;
     const o=[];let mu=0;nets.forEach((N,a)=>{const r=fStep(N,[...E[a].h[t],...H],h[a]),K=r.length/3;for(let k=0;k<K;k++){const w=r[k]/nets.length;o.push([w,r[K+k],fSoft(r[2*K+k]-1.2+2*k/(K-1))+.05]);mu+=w*r[K+k]}});
-    const c=o[fPick(o,0,0,rnd())],U=.02+.96*rnd(),x=fClip(mu+tau*(c[1]+c[2]*Math.log(U/(1-U))-mu),-9,9);out[t]=x*.01;hs[t]=x+(tau>0?Q*(rnd()+rnd())*2-2*Q:0);e[0]+=hs[t];e[1]++;v+=.02*(Math.abs(hs[t])-v)}
+    const c=o[fPick(o,0,0,rnd())],U=.02+.96*rnd(),x=fClip(mu+tau*(c[1]+c[2]*Math.log(U/(1-U))-mu),-9,9);out[t]=x*.01;hs[t]=x+(Q>0?Q*(rnd()+rnd())*2-2*Q:0);e[0]+=hs[t];e[1]++;v+=.02*(Math.abs(hs[t])-v)}
   return{start:st.slice(0,G),dt:out,X,m,sim}}
 function loadFlow(J){return{J,tempo:loadTiming({nets:J.tempo.nets}).nets,onset:loadTiming({nets:J.onset.nets}).nets}}
 return { loadModel, perform, mulberry32, loadTiming, asynchrony, loadFlow, flowTempo, flowOnsets };
