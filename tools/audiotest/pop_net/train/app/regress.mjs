@@ -9,6 +9,6 @@ async function run(k,q,f){const pg=await b.newPage(),errs=[];pg.on("pageerror",e
     const t=document.querySelector("#tempo"),v=t.value;t.value=+v*1.5;t.dispatchEvent(new Event("input"));computePianoDynamics();t.value=v;t.dispatchEvent(new Event("input"));computePianoDynamics();o.tempoBack=JSON.stringify(vel())===o.v0;return o});
   if(k==="new"&&r.nn){await pg.evaluate(()=>{window.__p=events;document.querySelector("#transUp").click();document.querySelector("#transUp").click()});await pg.waitForTimeout(1800);r.trans=await pg.evaluate(v0=>{computePianoDynamics();const A=JSON.parse(v0);let m=0,md=0;events.forEach((e,i)=>e.notes.forEach((n,j)=>{if(n.pvel==null)return;const x=A[i]&&A[i][j];if(!x){m=999;return}m=Math.max(m,Math.abs(n.pvel-x[0]));md=Math.max(md,Math.abs(n.pdt-x[1])*1000)}));return[transposeSemitones,m.toFixed(3),md.toFixed(2)]},r.v0)}
   r.errs=errs;await pg.close();return r}
-for(const f of files){const [o,n,z]=await Promise.all([run("old","",f),run("new","",f),run("new","?nn=0",f)]);
-  console.log(path.basename(f).padEnd(42),"p",n.p.toFixed(2),"notes",n.n,"nn",n.nn,"bpb",n.bpb,"felt",n.felt&&n.felt.toFixed(0),"| new==old",o.a===n.a,"nn=0==old",o.a===z.a,"| det",n.det,"bad",n.bad,"tempoBack",n.tempoBack,"trans",n.trans||"",[...o.errs,...n.errs].slice(0,2).join(" ## "))}
+for(const f of files){const [o,n,z]=await Promise.all([run("old","",f),run("new","?nn=1",f),run("new","",f)]);
+  console.log(path.basename(f).padEnd(42),"p",n.p.toFixed(2),"notes",n.n,"nn",n.nn,"bpb",n.bpb,"felt",n.felt&&n.felt.toFixed(0),"| nn=1==old",o.a===n.a,"預設==old",o.a===z.a,"| det",n.det,"bad",n.bad,"tempoBack",n.tempoBack,"trans",n.trans||"",[...o.errs,...n.errs].slice(0,2).join(" ## "))}
 await b.close();for(const k in st)st[k].close();

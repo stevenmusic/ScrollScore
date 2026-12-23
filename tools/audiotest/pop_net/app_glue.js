@@ -3,8 +3,8 @@
    ① 力度:每個音比整首平均大聲/小聲多少(標準化,× scale 7 = 真人的力度起伏)② 速度:每拍的慢慢推移 ③ 先後:同時彈的音各早晚幾毫秒。
    段落大小聲仍以 App 的規則為主(使用者聽過、選過的),網路取代「每小節模型」的預測與「小節裡每個音的輕重」;
    後面所有保護(導歌往上、段落銜接、副歌不變小、開頭/安靜處下限、伴奏和弦不突出、低音、重音、右手比左手大聲)照舊。
-   網路用原調的音高、譜上寫的速度,所以移調、改速度滑桿不會改變演奏。window.NN_PERF_OVERRIDE({ on:false } 回到以前的規則)、網址 ?nn=0 / ?nn=1 切換 */
-const NN_PERF = Object.assign({ on: true, scale: 7, within: 1.1, bar: 0.75, barMarks: 0.35, tau: 0.7, tempo: 2, async: 1, asyncSpread: 1, asyncCap: 25, minNotes: 24 }, window.NN_PERF_OVERRIDE || {});
+   網路用原調的音高、譜上寫的速度,所以移調、改速度滑桿不會改變演奏。目前預設關閉(使用者 2026-12-23:「先放上去,但預設關閉」),網址加 ?nn=1 才用;程式裡用 window.NN_PERF_OVERRIDE({ on:true }) */
+const NN_PERF = Object.assign({ on: false, scale: 7, within: 1.1, bar: 0.75, barMarks: 0.35, tau: 0.7, tempo: 2, async: 1, asyncSpread: 1, asyncCap: 25, minNotes: 24 }, window.NN_PERF_OVERRIDE || {});
 try { const q = new URLSearchParams(location.search).get("nn"); if (q === "0") NN_PERF.on = false; else if (q === "1") NN_PERF.on = true; } catch (e) {}
 let nnCache = null, nnModels = null;
 function nnOn(){ return NN_PERF.on && NN_VEL_MODEL && classicalProbInfo().p < 0.5; }
