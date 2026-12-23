@@ -6,7 +6,7 @@
    右手平均沒比左手大 3.5(hands,真人最少的一成);超過的部分收掉六成(keep 0.4)。真人範圍內不動——左右手比例、和弦裡誰大聲,網路已經從真人學到了,規則再壓一次反而聽得出來。
    後面所有保護(導歌往上、段落銜接、副歌不變小、開頭/安靜處下限、伴奏和弦不突出、低音、重音、右手比左手大聲)照舊。
    網路用原調的音高、譜上寫的速度,所以移調、改速度滑桿不會改變演奏。目前預設關閉(使用者 2026-12-23:「先放上去,但預設關閉」),網址加 ?nn=1 才用;程式裡用 window.NN_PERF_OVERRIDE({ on:true }) */
-const NN_PERF = Object.assign({ on: false, scale: 8.5, within: 1, line: 1, lineTop: 99, hands: 3.5, onTop: -14, bassOct: 10, accUp: 9, accDown: 11, keep: 0.4, range: 1, bar: 0.75, barMarks: 0.35, tau: 1, tempo: 2.5, tempoLo: -0.08, tempoHi: 0.024, tempoRise: 0.02, tempoFall: 0.05, async: 1, asyncSpread: 1, asyncCap: 25, minNotes: 24 }, window.NN_PERF_OVERRIDE || {});
+const NN_PERF = Object.assign({ on: false, scale: 8.5, within: 1, line: 1, lineTop: 99, hands: 3.5, onTop: -14, bassOct: 10, accUp: 9, accDown: 11, keep: 0.4, range: 0.6, bar: 0.75, barMarks: 0.35, tau: 1, tempo: 2.5, tempoLo: -0.08, tempoHi: 0.024, tempoRise: 0.02, tempoFall: 0.05, async: 1, asyncSpread: 1, asyncCap: 25, minNotes: 24 }, window.NN_PERF_OVERRIDE || {});
 try { const q = new URLSearchParams(location.search).get("nn"); if (q === "0") NN_PERF.on = false; else if (q === "1") NN_PERF.on = true; } catch (e) {}
 let nnCache = null, nnModels = null;
 function nnOn(){ return NN_PERF.on && NN_VEL_MODEL && classicalProbInfo().p < 0.5; }
@@ -80,7 +80,7 @@ function nnApplyVelocity(hasMarks){
   }
   return true;
 }
-// 整首大小聲的範圍(NN_PERF.range):1 = 照 App 的段落起伏(使用者選過的寬動態,每小節力度的標準差約 11);0.5 左右 = 流行鋼琴翻彈真人的幅度(約 6)。
+// 整首大小聲的範圍(NN_PERF.range):1 = 照 App 的段落起伏(使用者選過的寬動態,每小節力度的標準差約 11);0.5 左右 = 流行鋼琴翻彈真人的幅度(約 6);0.6 = 使用者選的折衷(2026-12-23)。
 // 只縮每小節平均離整首平均的距離(小節中點內插),小節裡的輕重不變;譜上寫的力度記號、漸強漸弱(_lvl)不縮
 function nnRange(){
   const k = NN_PERF.range; if (k === 1 || !nnActive()) return;
