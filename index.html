@@ -12463,7 +12463,7 @@ return { pedalFeatures, loadPedal, pedalRun };
    網路用原調的音高、譜上寫的速度,所以移調、改速度滑桿不會改變演奏。
    2026-12-24 使用者:「推上網站」→ 力度(連同踏板 NN_PEDAL、技巧 POP_TECH)是網站預設,?nn=0 回舊規則;快慢、起音早晚、先後(②③)還沒換:time 只在 ?nn=1 開,
    網站預設的時間照舊由規則決定(彈性速度模型 + 兩手配合 POP_HANDS_TIME)。程式裡用 window.NN_PERF_OVERRIDE({ on:false } / { time:true }) */
-const NN_PERF = Object.assign({ on: true, time: false, scale: 8.5, within: 1, line: [1.35, 1.18], chord: 1.1, lineTop: 99, hands: 3.5, onTop: -14, bassOct: 10, accUp: 9, accDown: 11, keep: 0.4, range: 0.6, bar: 0.75, barMarks: 0.35, tau: 0.5, tempo: 1, flowTries: 1, flowBlend: 0, flowLo: -0.15, flowHi: 0.09, flowRise: 0.05, flowSharp: 0, flowGain: [1.2, 0], onset: 0, onsetLevel: [0.1, 0.45], onsetGrid: 0, onsetEven: 0.05, runSec: [0.26, 0.4], onsetCap: 0.5, async: 1, asyncSpread: 1, asyncCap: 25, minNotes: 24 }, window.NN_PERF_OVERRIDE || {});
+const NN_PERF = Object.assign({ on: true, time: false, scale: 8.5, within: 1, line: [1.35, 1.18], chord: 1.1, lineTop: 99, hands: 3.5, onTop: -14, bassOct: 10, accUp: 9, accDown: 11, keep: 0.4, range: 0.6, bar: 1, barMarks: 0.35, tau: 0.35, tempo: 1, flowTries: 1, flowBlend: 0, flowLo: -0.15, flowHi: 0.09, flowRise: 0.05, flowSharp: 0, flowGain: [1.2, 0], onset: 0, onsetLevel: [0.1, 0.45], onsetGrid: 0, onsetEven: 0.05, runSec: [0.26, 0.4], onsetCap: 0.5, async: 1, asyncSpread: 1, asyncCap: 25, minNotes: 24 }, window.NN_PERF_OVERRIDE || {});
 try { const q = new URLSearchParams(location.search).get("nn"); if (q === "0") NN_PERF.on = false; else if (q === "1") NN_PERF.on = NN_PERF.time = true; } catch (e) {}
 let nnCache = null, nnModels = null;
 function nnOn(){ return NN_PERF.on && NN_VEL_MODEL && classicalProbInfo().p < 0.5; }
