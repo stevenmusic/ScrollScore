@@ -8919,6 +8919,46 @@ function warpMapFrom(mult){
   }
   return map;
 }
+/* 樂句弧線(POP_ARC / popArc,使用者 2026-12-24 試聽同一段三版後選第 3 版,「換成網站預設」;只用在非古典,?arc=0 回舊快慢;
+   ?line=1 / ?nn=1 有自己的快慢,不套):網站原本的快慢起伏不到 1%,真人約 3~5%,聽起來太平。
+   段落裡每 len 4 小節一句(剩下不到 6 小節併成一句),一句往旋律最高點(位置夾在 peak 0.4~0.75)稍推快、再收回來,
+   頭尾同樣快慢所以句和句接得平順;副歌整體快 1.5%、前奏/尾奏/橋段/間奏慢 1%。同樣內容的段落彈法一樣(沒有亂數)。
+   他聽第 2 版(整句幅度 9%)說「快速的音符加快太多了。稀疏的部分可以保持」→ 密的地方收小:前後兩拍平均每拍起音 ≥ 3.9 個時
+   推快只留兩成(放慢留七成半),≤ 2.2 個照全幅。快歌照 popTempoScale 縮;曲尾漸慢前一小節淡出,曲尾照 POP_END_RIT。
+   固定的弧線是我們挑的彈法,真人資料只支持「幅度比原本大」(見 tools/audiotest/pop_net/README.md) */
+const POP_ARC = Object.assign({ on: !/[?&]arc=0/.test(location.search), amp: 0.075, len: 4, peak: [0.4, 0.75], chorus: 0.015, soft: -0.01, dense: [2.2, 3.9], keepUp: 0.2, keepDown: 0.75 }, window.POP_ARC_OVERRIDE || {});
+function popArc(mult, popBreath){
+  const X = POP_ARC; if (!X.on || events.length < 2) return;
+  const eps = 1e-6, n = events.length, T = events.map(ev => ev.tWhole), end = Math.max(totalWhole, T[n - 1] + 0.25);
+  const L = events.find(ev => ev.beatLen > 0)?.beatLen || 0.25, bl = events.find(ev => ev.barLen > 0)?.barLen || 1, scale = popTempoScale().scale;
+  const secs = perfSections(), S = secs.length ? secs : [{ t: T[0] }], cuts = [];
+  S.forEach((g, i) => {
+    let x = i ? g.t : T[0]; const z = i + 1 < S.length ? S[i + 1].t : end;
+    while (z - x > 6 * bl - eps) { cuts.push({ a: x, b: x + X.len * bl, k: g.kind }); x += X.len * bl; }
+    if (z > x + eps) cuts.push({ a: x, b: z, k: g.kind });
+  });
+  if (!cuts.length) return;
+  const mel = popMelodyLine();
+  for (const c of cuts) {
+    let top = null; for (const m of mel) if (m.t >= c.a - eps && m.t < c.b - eps && (!top || m.note.freq >= top.note.freq)) top = m;
+    c.p = Math.max(X.peak[0], Math.min(X.peak[1], top ? (top.t - c.a) / (c.b - c.a) : 0.6));
+    c.A = X.amp * Math.min(1, (c.b - c.a) / (X.len * bl));
+  }
+  const cutAt = t => cuts.find(c => t < c.b) || cuts[cuts.length - 1];
+  const arc = t => { const c = cutAt(t), u = Math.max(0, Math.min(1, (t - c.a) / (c.b - c.a))); return c.A * ((u < c.p ? 1 - Math.cos(Math.PI * u / c.p) : 1 + Math.cos(Math.PI * (u - c.p) / (1 - c.p))) / 2 - 0.5); };
+  const lift = k => k === "chorus" ? X.chorus : /intro|outro|bridge|inter/.test(k || "") ? X.soft : 0;
+  const level = t => { let s = 0; for (let j = -4; j <= 4; j++) s += lift(cutAt(t + j * bl / 8).k); return s / 9; };
+  const ons = events.filter(ev => ev.notes.some(x => x.freq && !x.drum)).map(ev => ev.tWhole);
+  const open = t => { let c = 0; for (const x of ons) if (x >= t - L - eps && x < t + L - eps) c++; return Math.max(0, Math.min(1, (X.dense[1] - c / 2) / (X.dense[1] - X.dense[0]))); };
+  const memo = new Map(), openAt = t => { const k = Math.round(t / (L / 4)); let v = memo.get(k); if (v == null) memo.set(k, v = open(k * L / 4)); return v; };
+  const at = t => { let w = 0; for (let j = -4; j <= 4; j++) w += openAt(t + j * L / 4); w /= 9; const v = arc(t) + level(t); return v * (v > 0 ? X.keepUp + (1 - X.keepUp) * w : X.keepDown + (1 - X.keepDown) * w); };
+  const first = popBreath ? popBreath.findIndex(v => v < 1) : -1, tail = first >= 0 ? T[first] : Infinity;   // 曲尾漸慢開始前一小節淡出
+  for (let i = 0; i < n; i++) {
+    const a = T[i], z = i + 1 < n ? T[i + 1] : end, m = Math.max(2, Math.ceil((z - a) / (L / 4)));
+    let s = 0; for (let j = 0; j < m; j++) { const t = a + Math.max(0, z - a) * (j + 0.5) / m; s += at(t) * Math.max(0, Math.min(1, (tail - t) / bl)); }
+    mult[i] *= Math.exp(scale * s / m);
+  }
+}
 function buildRubatoMap(){
   rubatoMap = []; tempoWordMap = [];
   showRubatoStyle(null);
@@ -8979,6 +9019,7 @@ function buildRubatoMap(){
   aTempoReset(mult, wf, popBreath);   // 譜上的 a tempo:一下回到原速(ATEMPO)
   if (popBreath) popPushApply(mult, wf);   // 非古典:漸強處往前推(時間剛好抵消,見 POP_PUSH)
   if (popBreath && !popLineOn() && !nnFlowOn()) popMicroTiming(mult, wf);   // 非古典:快速音型的拍內鬆緊(每拍總長不變,見 POP_MICRO)
+  if (popBreath && !popLineOn() && !nnTimeOn()) popArc(mult, popBreath);   // 非古典:每個樂句朝旋律最高點稍推再收(POP_ARC)
   rubatoMap = warpMapFrom(mult);
 }
 
