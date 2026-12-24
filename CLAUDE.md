@@ -1,5 +1,8 @@
 # ScrollScore 專案規則
 
+- 彈成什麼樣(好聽的標準、哪些不能動):[PRODUCT.md](PRODUCT.md)。跟這份文件裡的舊記錄衝突時,以 PRODUCT.md 與較新的決定為準。
+- 改完跑固定驗收:`.claude/skills/verify/SKILL.md`。
+
 ## 技術棧
 - 單檔 HTML，OpenSheetMusicDisplay (OSMD) 2.0.0 渲染 MusicXML
 - Web Audio API 音訊合成；鼓組音色放在本 repo 的 drums/（從 stevenmusic/drum-samples 的 web/ 複製；drums/ 讀不到才退回 raw.githubusercontent）：Naked Drums（Wilkinson Audio，CC-BY 4.0，商業規格），照原廠 CR 立體聲混音預製成 nk-<鼓件>-L<層>.<rr>.flac，drums/manifest.json 記錄各鼓件力度層與 round-robin。全部力度層都載入；round-robin 依記憶體預算（桌機全載、iOS 160MB、低記憶體 Android 100~220MB）分輪背景補齊。不要混用不同鼓組的取樣
@@ -44,7 +47,7 @@
 - 鼓譜符尾一律水平（renderScore 裡 osmd.EngravingRules.FlatBeams = 樂譜有 percussion 譜號）：符尾斜度應該看最靠近符尾的音（hi-hat 都在同一位置），VexFlow 卻照符桿頂端算、被大鼓/小鼓帶歪
 - 鼓譜（只限鼓譜，使用者強調「往上」只套用在鼓譜）：所有音符的 articulations / technical 記號（開放 hi-hat 的「o」、重音）一律 placement="above"（畫面與匯出影片同一份 SVG）；原檔沒寫 <stem> 的鼓譜音符一律朝上（單聲部鼓譜慣例），有寫的照原檔
 - 鋼琴、吉他的符桿方向：stemConventionMusicXML()（在 autoBeam 之後，同一組符尾要一起決定）只補原檔沒寫的 <stem>：同譜表同小節兩個以上聲部時上聲部朝上、其他朝下；單一聲部看離中線最遠的音（和弦、同組符尾一起看），中線以上朝下、以下朝上、一樣遠朝下。中線依譜號（G 線 2 = B4、F 線 4 = D3、C 線 3 = C4，含 clef-octave-change；吉他高音譜號下方 8 是 B3）。OSMD 原本沒寫就一律朝上。有寫的照原檔（例如莫札特 K545 的檔案本來就有）
-- **鋼琴已凍結(使用者決定,2026-10)**:音色、力度、混音、殘響都已定案,除非使用者回報具體問題(哪一首、哪裡、聽起來怎樣),否則不要主動改鋼琴的任何參數或取樣
+- **鋼琴音色已凍結(使用者決定,2026-10)**:取樣、混音、殘響、母帶已定案,除非使用者回報具體問題(哪一首、哪裡、聽起來怎樣)或明確要求(例:高潮補亮、?pro 的 300 Grand),否則不要主動改。**演奏表情(力度、快慢、踏板、觸鍵、技巧)從 2026-12-23 起開放持續改進**(取代原本連力度一起凍結、不訓練模型),限流行(非古典)鋼琴;換網站預設彈法前要使用者同意
 - 鋼琴音色放在本 repo 的 piano/：Accurate-Salamander Grand Piano V6.2（Salamander V3 by Alexander Holm，CC-BY 3.0），30 個取樣音 × 16 層力度 + 放鍵弦共鳴（harmL/harmS）+ 放鍵機械聲（rel）+ 踏板聲，48k/16-bit FLAC + piano/manifest.json;讀不到才退回 raw.githubusercontent，manifest 都讀不到才退回 Tone.js 單層鋼琴
 - 鋼琴取樣已做過「單聲道相容」處理（AB 立體聲對某些音加成單聲道會抵消 10dB）：逐 STFT 頻格保留能量的 mid、side×0.8（不要再縮：錄音房間的殘響幾乎都在 side，縮到 0.45 會把真實房間聲砍掉約 6dB、鋼琴變乾，再靠人工殘響補就不自然）、低音左高音右 ±0.25，每個取樣的響度用「立體聲與單聲道響度的平均」對齊原本校正；重建取樣要用同一套處理（piano/build/pf_build.py、stereo_fix.py）
 - 譜上的力度文字(使用者要求,2026-10):dynamicWordActions() 是文字 → 力度動作的資料庫(DYN_WORD_RULES,義/英/德/法/西/中/日,大小寫、重音符號、句點不影響;規則依序比對、比對到的字拿掉,所以 più forte 不會再被當 forte、漸強不會再被當強)。動作:level 絕對力度(soft/leise/doux/弱 = p、very loud = ff、mezza voce = mp…)、rel 相對一級(più forte/louder/lauter/更強;più piano/meno forte/softer)、cap 個性詞上限(dolce ≤ mp、dolcissimo/sotto voce/zart ≤ p、lontano ≤ pp)、floor 下限(marcato/energico/pesante/con brio ≥ mf、con forza/vigoroso/grandioso ≥ f)、grad 文字漸強漸弱(cresc./dim./smorz./morendo/getting louder/immer leiser/漸強/だんだん弱く;poco/molto/poco a poco、「cresc. al ff」目標、音節拆開的 cre - scen - do)、mom 瞬間重音(sf/sfz/rinf./fp 文字)、una corda(整段 −0.05 到 tre corde)、subito。大寫單獨字母(SONATE in F、T.S.P.)不算;只講某聲部的(il canto marcato、l'accompagnamento piano、m.d.)不算。resolveScoreDynamicWords() 解析樂譜時依時間順序套用:數值力度記號 {mark: "_w", level}、文字髮夾 {text, target}(有 <dashes> 到虛線結束,沒有就到下一個力度記號/漸強漸弱,最多 4 小節〔poco a poco 8〕,都沒有就 2 小節〔4〕,結尾補數值記號讓音量停在新大小);同一時間有 <dynamics> 時個性詞不套用。力度位置一律用 scoreDynamicLevelAt()(鼓)/ pianoLevelAt()(= 前者 + una corda,鋼琴/吉他):sf/fz/rf 不再被鼓當成持續力度;髮夾接到的下一個記號方向相反或 subito 時照預設 ±0.1。ASAP 全部 900 多種文字的比對結果見 tools/audiotest/README
@@ -518,6 +521,7 @@
 
 ## Git 流程
 - 所有改動完成後直接 commit 並 push 到 main，不用先問我
+- 走 PR 的話,檢查(固定驗收)過就合併,不必再問(使用者 2026-12-24:「以後PR一律合併」)
 - **每次都要 push 到 main(使用者 2026-11 再次強調:「每次都要記得push到main」)**:網站(GitHub Pages)只讀 main。工作環境指定了別的分支(例如 claude/…)時,照樣在那個分支開發、push,**同一次一定也 push 到 main**(git push origin HEAD:main;main 有別人的新改動時先 fetch、合併、處理衝突再推)。2026-11 曾經只推分支、沒推 main,使用者開網頁聽到的一直是舊版
 
 ## 絕不能做的事
