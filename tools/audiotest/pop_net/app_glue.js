@@ -5,11 +5,14 @@
    網路開著時保護只管「比真人還少見」的突出:伴奏比旋律大 14 以上(onTop)、八度的低音比上面大 10 以上(bassOct)、伴奏和弦高出附近 9 以上(accUp)、
    右手平均沒比左手大 3.5(hands,真人最少的一成);超過的部分收掉六成(keep 0.4)。真人範圍內不動——左右手比例、和弦裡誰大聲,網路已經從真人學到了,規則再壓一次反而聽得出來。
    後面所有保護(導歌往上、段落銜接、副歌不變小、開頭/安靜處下限、伴奏和弦不突出、低音、重音、右手比左手大聲)照舊。
-   網路用原調的音高、譜上寫的速度,所以移調、改速度滑桿不會改變演奏。目前預設關閉(使用者 2026-12-23:「先放上去,但預設關閉」),網址加 ?nn=1 才用;程式裡用 window.NN_PERF_OVERRIDE({ on:true }) */
-const NN_PERF = Object.assign({ on: false, scale: 8.5, within: 1, line: [1.35, 1.18], chord: 1.1, lineTop: 99, hands: 3.5, onTop: -14, bassOct: 10, accUp: 9, accDown: 11, keep: 0.4, range: 0.6, bar: 0.75, barMarks: 0.35, tau: 0.5, tempo: 1, flowTries: 1, flowBlend: 0, flowLo: -0.15, flowHi: 0.09, flowRise: 0.05, flowSharp: 0, flowGain: [1.2, 0], onset: 0, onsetLevel: [0.1, 0.45], onsetGrid: 0, onsetEven: 0.05, runSec: [0.26, 0.4], onsetCap: 0.5, async: 1, asyncSpread: 1, asyncCap: 25, minNotes: 24 }, window.NN_PERF_OVERRIDE || {});
-try { const q = new URLSearchParams(location.search).get("nn"); if (q === "0") NN_PERF.on = false; else if (q === "1") NN_PERF.on = true; } catch (e) {}
+   網路用原調的音高、譜上寫的速度,所以移調、改速度滑桿不會改變演奏。
+   2026-12-24 使用者:「推上網站」→ 力度(連同踏板 NN_PEDAL、技巧 POP_TECH)是網站預設,?nn=0 回舊規則;快慢、起音早晚、先後(②③)還沒換:time 只在 ?nn=1 開,
+   網站預設的時間照舊由規則決定(彈性速度模型 + 兩手配合 POP_HANDS_TIME)。程式裡用 window.NN_PERF_OVERRIDE({ on:false } / { time:true }) */
+const NN_PERF = Object.assign({ on: true, time: false, scale: 8.5, within: 1, line: [1.35, 1.18], chord: 1.1, lineTop: 99, hands: 3.5, onTop: -14, bassOct: 10, accUp: 9, accDown: 11, keep: 0.4, range: 0.6, bar: 0.75, barMarks: 0.35, tau: 0.5, tempo: 1, flowTries: 1, flowBlend: 0, flowLo: -0.15, flowHi: 0.09, flowRise: 0.05, flowSharp: 0, flowGain: [1.2, 0], onset: 0, onsetLevel: [0.1, 0.45], onsetGrid: 0, onsetEven: 0.05, runSec: [0.26, 0.4], onsetCap: 0.5, async: 1, asyncSpread: 1, asyncCap: 25, minNotes: 24 }, window.NN_PERF_OVERRIDE || {});
+try { const q = new URLSearchParams(location.search).get("nn"); if (q === "0") NN_PERF.on = false; else if (q === "1") NN_PERF.on = NN_PERF.time = true; } catch (e) {}
 let nnCache = null, nnModels = null;
 function nnOn(){ return NN_PERF.on && NN_VEL_MODEL && classicalProbInfo().p < 0.5; }
+function nnTimeOn(){ return NN_PERF.time && nnOn(); }   // 快慢、起音早晚、先後也用網路(只在 ?nn=1)
 function nnActive(){ return nnOn() && nnScore().ok; }   // 這首真的用網路(太短的曲子照舊規則)
 // 樂譜 → 網路的輸入(照演奏順序,反覆記號已展開)。同一時間同一個鍵(兩個聲部重疊)算一個音;倚音、裝飾音不算
 function nnScore(){
@@ -144,7 +147,7 @@ function nnTempoMult(scale){
 }
 // 每個起音早一點、晚一點(兩手一起移,單位秒)。連續等距的快速音(每個音 ≤ runSec[0] 秒,到 runSec[1] 慢慢放開)相鄰兩個間隔最多差 onsetEven:使用者要十六分音符平均;
 // 最多移到前後間隔的 onsetCap 倍;彈性速度關掉時不套用;播放速度調快時等比例縮小
-function nnFlowOn(){ return NN_PERF.on && classicalProbInfo().p < 0.5 && NN_PERF.onset > 0 && nnScore().ok; }   // 起音早晚由網路決定時,規則的拍內鬆緊(POP_MICRO)、律動感(POP_GROOVE)不用
+function nnFlowOn(){ return nnTimeOn() && NN_PERF.onset > 0 && nnScore().ok; }   // 起音早晚由網路決定時,規則的拍內鬆緊(POP_MICRO)、律動感(POP_GROOVE)不用
 function nnApplyOnsets(){
   const X = NN_PERF, c = nnScore(); if (!c.ok || !(X.onset > 0) || !rubatoEnabled()) return false;
   const { e, q, order } = nnFlowScore(), S = e.start, u = 5 / c.felt, fast = Math.min(1, c.qpm / Math.max(1, bpm())), L = S.length;
