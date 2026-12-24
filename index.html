@@ -12877,8 +12877,8 @@ return { loadModel, perform, mulberry32, loadTiming, asynchrony, loadFlow, flowT
 const POP_TECH = (() => {
   const o = window.POP_TECH_OVERRIDE || {}, D = {
     on: true,
-    rot: { on: true, minNotes: 6, minStep: 3, right: [5, 2], left: [4, 1], keep: 0.5, max: 4 },   // right/left:高 − 低 目標 [高音在拍上, 低音在拍上]
-    ost: { on: true, win: 4, minBars: 3, minOnsets: 4, keep: 0.45, max: 6, gap: 9, lift: 3 },
+    rot: { on: true, minNotes: 6, minStep: 3, right: [5, 2], left: [4, 1], keep: 1, max: 4 },   // right/left:高 − 低 目標 [高音在拍上, 低音在拍上];keep:同一側一下一下的起伏留多少(1 = 照網路)
+    ost: { on: true, win: 4, minBars: 3, minOnsets: 4, keep: 1, max: 6, gap: 9, lift: 3 },   // keep:每輪輕重不同的部分留多少(1 = 照網路)
     line: { on: true, minLen: 4, maxGap: 1, lift: 5, slope: 0.8, under: 3, max: 8 },
     play: { on: true, trem: 0.07, tremVel: 0.86, gliss: 0.045, glissVel: 0.72, slide: 0.055 },   // 譜上寫的震音、滑奏、滑入怎麼彈(見 techNotePlan)
   };
