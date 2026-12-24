@@ -2064,6 +2064,7 @@ let scoreChokeTimes = [];   // 鼓譜的止音文字(Mute / Choke…)位置(記�
 let scoreSectionsMarked = [];   // 譜上寫的段落記號(scoreSections 沒有記號時改成自動判斷的,見 inferScoreSections)
 let scoreSections = [];     // 段落 {t: 記譜位置, kind}(sectionKind;非古典的段落力度用,見 PIANO_SECTION_MUL)
 let scoreFermataWords = [];   // 延長的文字 {t: 記譜位置, len}(見 FERMATA)
+let scoreTenutoWords = [];   // ten. 文字(EXPR)
 let scoreTempoSpans = [];   // rit./rall./accel. 的範圍 {start, end, hold, kind, target}(resolveTempoWordSpans,一定照做的速度曲線)
 let scoreSwingMarks = [];   // 搖擺指示(見 buildSwingSegs)
 let scoreTempoWords = [];   // 速度文字 {t: 記譜位置, kind: "rit" | "accel" | "atempo"}(rit./rall./a tempo…,彈性速度模型用)
@@ -2596,6 +2597,7 @@ async function loadScoreFile(file){
     scoreSwingMarks = (parsed.swingMarks || []).sort((a, b) => a.t - b.t);
     scoreTempoSpans = parsed.tempoSpans || [];
     scoreFermataWords = parsed.fermataWords || [];
+    scoreTenutoWords = parsed.tenutoWords || [];
     scoreSectionsMarked = scoreSections = (parsed.sections || []).map(x => ({ t: x.t, kind: sectionKind(x.text) })).filter(x => x.kind).sort((a, b) => a.t - b.t);
     scoreWedges = parsed.wedges || [];
     scoreDynOffsets = parsed.dynOffsets || [];
@@ -6149,6 +6151,7 @@ function parseXmlTimeline(xmlText){
     const dashStops = [];  // 虛線結束 {t, num}
     const chokeTimes = []; // 止音文字 Mute / Choke 的位置(鼓譜用)
     const fermataWords = [];   // 延長的文字 {t, len}(Fermata lunga / Long hold…,fermataWordLen)
+    const tenutoWords = [];    // 保持音文字 ten. / tenuto {t, staff}(EXPR)
     const sections = [];   // 段落記號/段落文字 {t, text}(Intro / Verse / Chorus / 主歌 / 副歌…,sectionKind)
     const staffOnsets = {}; // staffNum -> [{tWhole, durWhole, pcs:Set}], 給重複音型偵測用
     const articMap = {}; // tWhole(定點字串) -> {accent,strongAccent,staccato,staccatissimo,tenuto,detachedLegato,spiccato,softAccent,fermata}
@@ -6254,6 +6257,7 @@ function parseXmlTimeline(xmlText){
               tempoWords.push({ t: cursor, kind, dash: dsh ? (dsh.getAttribute("number") || "1") : null });
             }
             if (isChokeWord(wEl.textContent)) chokeTimes.push(cursor);
+            if (/^\s*(ten\.?|tenuto)\s*$/i.test(wEl.textContent)) tenutoWords.push({ t: cursor, staff: parseInt((child.getElementsByTagName("staff")[0] || {}).textContent || "1", 10) });
             const acts = dynamicWordActions(wEl.textContent);
             if (acts) {
               const dsh = Array.from(child.getElementsByTagName("dashes")).find(d => d.getAttribute("type") === "start");
@@ -6383,6 +6387,9 @@ function parseXmlTimeline(xmlText){
               if (artEl.getElementsByTagName("spiccato")[0]) flags.spiccato = true;
               if (artEl.getElementsByTagName("soft-accent")[0]) flags.softAccent = true;
               if (artEl.getElementsByTagName("breath-mark")[0] || artEl.getElementsByTagName("caesura")[0]) flags.breath = true;   // 換氣記號:這個音提早放鍵(PHRASE_NUANCE.breath)
+              if (artEl.getElementsByTagName("caesura")[0]) flags.caesura = true;   // 停頓記號(EXPR)
+              if (artEl.getElementsByTagName("stress")[0]) flags.stress = true;
+              if (artEl.getElementsByTagName("unstress")[0]) flags.unstress = true;
             }
             const fermEl = notations.getElementsByTagName("fermata")[0];
             if (fermEl) { flags.fermata = true; flags.fermataLen = fermataShapeLen(fermEl.textContent); }
@@ -6502,7 +6509,7 @@ function parseXmlTimeline(xmlText){
     }));
     // 兩音圓滑線:頭尾之間這個聲部沒有別的音
     const sighs = sighCand.filter(c => !(voiceOnsets.get(c.vKey) || []).some(t => t > c.t1 + 1e-6 && t < c.t2 - 1e-6)).map(c => ({ staff: c.staff, t1: c.t1, t2: c.t2 }));
-    return { swingMarks, sighs, techMarks, ornMap, slurRanges: outSlurs, pedalRanges: outPedals, repeatRanges, articMap, arpMap, soundTempo, metronomeDisplay, timeSig, isDrumScore, crossNoteheadMap, ghostNoteheadMap, dynMarks, dynOffsets, chokeTimes, tempoWords, tempoSpans, sections, fermataWords, wedges, measureRanges, guitarTechMap, vibratoRanges: outWavyLines, scoreTitle };
+    return { swingMarks, sighs, techMarks, ornMap, slurRanges: outSlurs, pedalRanges: outPedals, repeatRanges, articMap, arpMap, soundTempo, metronomeDisplay, timeSig, isDrumScore, crossNoteheadMap, ghostNoteheadMap, dynMarks, dynOffsets, chokeTimes, tempoWords, tempoSpans, sections, fermataWords, tenutoWords, wedges, measureRanges, guitarTechMap, vibratoRanges: outWavyLines, scoreTitle };
   } catch (e) {
     console.error("讀取踏板/圓滑線資訊失敗:", e);
     return { slurRanges: [], pedalRanges: [], repeatRanges: [], articMap: {}, arpMap: {}, soundTempo: null, metronomeDisplay: null, timeSig: null, isDrumScore: false, crossNoteheadMap: {}, measureRanges: [], guitarTechMap: {}, vibratoRanges: [], scoreTitle: null };
@@ -8965,7 +8972,8 @@ function buildRubatoMap(){
   if (events.length < 2) return;
   // 譜上的 rit./rall./accel.(tempoWordFactor):彈性速度關掉、鼓組也照做(tempoWordMap);彈性速度開著時併進模型的倍率
   const ff = fermataFactors();   // 延長記號(依長短),跟 rit. 一樣不管彈性速度開不開都照做
-  const wf = events.map((ev, i) => Math.min(tempoWordFactor(ev.srcT != null ? ev.srcT : ev.tWhole), ff[i]));
+  const cz = exprCaesura();
+  const wf = events.map((ev, i) => Math.min(tempoWordFactor(ev.srcT != null ? ev.srcT : ev.tWhole), ff[i], cz[i]));
   if (wf.some(v => Math.abs(v - 1) > 1e-6)) tempoWordMap = warpMapFrom(wf);
   if (!RUBATO_MODEL) return;
   if (events.every(ev => ev.notes.every(nn => nn.drum))) return;   // 純鼓譜:律動要穩,不做彈性速度
@@ -9020,6 +9028,7 @@ function buildRubatoMap(){
   if (popBreath) popPushApply(mult, wf);   // 非古典:漸強處往前推(時間剛好抵消,見 POP_PUSH)
   if (popBreath && !popLineOn() && !nnFlowOn()) popMicroTiming(mult, wf);   // 非古典:快速音型的拍內鬆緊(每拍總長不變,見 POP_MICRO)
   if (popBreath && !popLineOn() && !nnTimeOn()) popArc(mult, popBreath);   // 非古典:每個樂句朝旋律最高點稍推再收(POP_ARC)
+  if (popBreath) exprLinger(mult);   // 非古典:保持音與樂句最高的長音稍微拉住(EXPR,預設關)
   rubatoMap = warpMapFrom(mult);
 }
 
@@ -11214,15 +11223,30 @@ function pianoLevelAt(t){
    做法(只用在非古典;鼓不經過這裡,鼓已凍結):髮夾裡從 0 線性到 ±WEDGE_ONLY.step(跟有力度記號時「沒有目標的髮夾」一樣的 0.1 級),
    結束後在 min(髮夾長度, 1 個全音符)內回到 0——沒有力度記號就沒有「新的大小」可以停,整體大小聲還是交給段落/織度,髮夾只管這一句的形狀 */
 const WEDGE_ONLY = { step: 0.1, maxBack: 1, minBack: 0.25, cap: 0.2 };
+// < > 成對(漸弱在漸強結束後半個全音符內開始)
+function wedgePairs(){
+  const m = new Map(), up = scoreWedges.filter(w => w.dir === "cresc" && w.target == null);
+  for (const d of scoreWedges) {
+    if (d.dir === "cresc" || d.target != null) continue;
+    const u = up.find(u => !m.has(u) && d.start >= u.end - 1e-6 && d.start <= u.end + 0.5); if (!u) continue;
+    const q = { up: u, down: d }; m.set(u, q); m.set(d, q);
+  }
+  return m;
+}
 let wedgeOnlyCache = null;
 function popWedgeOnlyAt(t){
   if (scoreDynMarks.length || !scoreWedges.length) return 0;
   if (!wedgeOnlyCache || wedgeOnlyCache.w !== scoreWedges || wedgeOnlyCache.ev !== events) wedgeOnlyCache = { w: scoreWedges, ev: events, on: classicalProbInfo().p < 0.5 };
   if (!wedgeOnlyCache.on) return 0;
   let v = 0;
+  // EXPR:漸強後面緊接漸弱(< >)是一組:漸弱從高點回到原本的大小,不是先退掉漸強、再比原本更小聲
+  const pair = exprOn() ? wedgePairs() : null;
   for (const w of scoreWedges) {
     if (!(w.end > w.start)) continue;
     const len = w.end - w.start, A = w.target != null ? w.target : (w.dir === "cresc" ? 1 : -1) * WEDGE_ONLY.step;
+    const q = pair && pair.get(w);
+    if (q) { if (w === q.up) { if (t >= w.start - 1e-6 && t < q.down.start) v += A * Math.min(1, (t - w.start) / len); }
+      else if (t >= w.start - 1e-6 && t < w.end) v += -A * (1 - (t - w.start) / len); continue; }
     if (t >= w.start - 1e-6 && t < w.end) v += A * (t - w.start) / len;
     else if (t >= w.end) { const back = Math.max(WEDGE_ONLY.minBack, Math.min(WEDGE_ONLY.maxBack, len)); if (t < w.end + back) v += A * (1 - (t - w.end) / back); }
   }
@@ -12577,11 +12601,103 @@ function nnVelocity(){
   c.of = new Map(); N.forEach((x, i) => { const a = role(x) % 2, e = rs[role(x)], m = e[0] / e[1], o = on[chord(x)], h = o[0] / o[1], v = [m - c.zb.get(x.bar), (h - m) * (a ? g[0] : g[1]) + (r.z[i] - h) * NN_PERF.chord]; for (const n of x.refs) c.of.set(n, v); });
   return c;
 }
+/* 整句漸強漸弱和表情記號(EXPR,2026-12-24,使用者:「旋律的整句力度,漸強、漸弱」「還有tenuto等等的」「表情記號跟著譜上走,不足的部分自己加上,不用記到樂譜」;
+   只用在非古典;預設關閉,網址 ?expr=1 開,等使用者聽過新舊對照才換預設)。量到(88 首、890 個樂句):句子形狀跟真人相關 0.75,但力度曲線(PIANO_VEL_CURVE k 0.7)
+   把大小壓掉,一句裡聽得到的起伏 App 1.0 dB、真人 1.6 dB。
+   ① 整句:旋律力度曲線(高斯 sigma 個十六分音符)每個樂句扣掉平均,放大 swell 倍;伴奏跟著一半(acc),句子平均不變
+   ② 譜上寫的漸強漸弱、p/f 完整照譜(nnApplyVelocity 不再把它混掉一部分)
+   ③ tenuto / ten. 文字 / stress 加分量;tenuto 稍微拉住(tenStretch)、caesura 停一下(caesura)、樂句裡最高的長音稍微拉住(peakStretch,譜上沒寫、真人常做)
+   window.EXPR_OVERRIDE 可改 */
+const EXPR = Object.assign({ on: /[?&]expr=1/.test(location.search), swell: 1.6, acc: 0.5, sigma: 6, gap: 1.5, bars: 4, cap: 7,
+  tenVel: 4, stressVel: 4, tenStretch: 0.93, caesura: 0.65, peakStretch: 0.96 }, window.EXPR_OVERRIDE || {});
+function exprOn(){ return EXPR.on && classicalProbInfo().p < 0.5; }
+// 樂句:旋律起音相隔 gap 拍以上就分句,一句最長 bars 小節(只看譜)
+function exprPhrases(){
+  const line = popMelodyLine(), out = []; if (!line.length) return out;
+  const L = events.find(ev => ev.beatLen > 0)?.beatLen || 0.25, bl = events.find(ev => ev.barLen > 0)?.barLen || 1;
+  let cur = [line[0]];
+  for (let i = 1; i < line.length; i++) {
+    if (line[i].t - line[i - 1].t >= EXPR.gap * L - 1e-6 || line[i].t - cur[0].t >= EXPR.bars * bl - 1e-6) { out.push(cur); cur = []; }
+    cur.push(line[i]);
+  }
+  out.push(cur);
+  return out;
+}
+// 這個事件裡有保持音(記號或 ten. 文字)的最短音長;沒有回 0
+function exprTenutoLen(ev){
+  const st = ev.srcT != null ? ev.srcT : ev.tWhole;
+  let d = Infinity;
+  for (const n of ev.notes) {
+    if (n.drum || !n.freq || !(n.durWhole > 0)) continue;
+    const a = n.artic || {};
+    if ((a.tenuto && !a.staccato) || scoreTenutoWords.some(w => Math.abs(w.t - st) < 1e-6 && w.staff === (n.staff || 1))) d = Math.min(d, n.durWhole);
+  }
+  return isFinite(d) ? d : 0;
+}
+function exprStretch(f, i, D, k){ for (let j = i; j < events.length && events[j].tWhole < events[i].tWhole + D - 1e-6; j++) f[j] = Math.min(f[j], k); }
+// 停頓記號(caesura):記號所在的音之後停一下(跟延長記號一樣,彈性速度關掉也照做)
+function exprCaesura(){
+  const f = events.map(() => 1); if (!exprOn()) return f;
+  for (let i = 0; i < events.length; i++) {
+    const ns = events[i].notes.filter(n => n.artic && n.artic.caesura && n.durWhole > 0); if (!ns.length) continue;
+    const end = events[i].tWhole + Math.min(...ns.map(n => n.durWhole));
+    let j = i; while (j + 1 < events.length && events[j + 1].tWhole < end - 1e-6) j++;
+    f[j] = Math.min(f[j], EXPR.caesura);
+  }
+  return f;
+}
+// 保持音、樂句最高的長音稍微拉住(併進彈性速度;前後的音照舊)
+function exprLinger(mult){
+  if (!exprOn()) return;
+  const f = events.map(() => 1), at = new Map(events.map((ev, i) => [ev.tWhole, i]));
+  const L = events.find(ev => ev.beatLen > 0)?.beatLen || 0.25;
+  events.forEach((ev, i) => { const d = exprTenutoLen(ev); if (d) exprStretch(f, i, Math.min(d, L), EXPR.tenStretch); });
+  for (const ph of exprPhrases()) {
+    if (ph.length < 4) continue;
+    let top = null; for (const m of ph.slice(1)) if (m.note.durWhole >= L - 1e-6 && (!top || m.note.freq > top.note.freq)) top = m;
+    if (top && at.has(top.t)) exprStretch(f, at.get(top.t), L, EXPR.peakStretch);
+  }
+  for (let i = 0; i < mult.length; i++) mult[i] *= f[i];
+}
+function popExpression(){
+  const X = EXPR, ph = exprPhrases();
+  const atT = new Map(); for (const ev of events) atT.set(ev.tWhole, ev);
+  if (X.swell !== 1 && ph.length) {
+    const sg = X.sigma / 16, curves = [];
+    for (const p of ph) {
+      const m = p.filter(x => x.note.pvel != null); if (m.length < 3) continue;
+      const v = m.map(x => x.note.pvel - (x.note._lvl || 0));
+      const at = t => { let sw = 0, s = 0; for (let k = 0; k < m.length; k++) { const w = Math.exp(-0.5 * ((m[k].t - t) / sg) ** 2); sw += w; s += w * v[k]; } return sw > 1e-12 ? s / sw : v[t < m[0].t ? 0 : m.length - 1]; };
+      const mean = m.reduce((s, x) => s + at(x.t), 0) / m.length;
+      curves.push({ t0: p[0].t, t1: p[p.length - 1].t, at, mean, mel: new Set(p.map(x => x.note)) });
+    }
+    let k = 0;
+    for (const ev of events) {
+      while (k + 1 < curves.length && curves[k + 1].t0 <= ev.tWhole + 1e-6) k++;
+      const c = curves[k]; if (!c || ev.tWhole < c.t0 - 1e-6) continue;
+      // 樂句最後一個旋律音之後的伴奏(過門)照最後的位置
+      const d = Math.max(-X.cap, Math.min(X.cap, (X.swell - 1) * (c.at(Math.min(ev.tWhole, c.t1)) - c.mean)));
+      for (const n of ev.notes) if (!n.drum && n.freq && n.pvel != null) n.pvel = Math.max(8, Math.min(124, n.pvel + d * (c.mel.has(n) ? 1 : X.acc)));
+    }
+  }
+  for (const ev of events) {
+    const st = ev.srcT != null ? ev.srcT : ev.tWhole;
+    for (const n of ev.notes) {
+      if (n.drum || !n.freq || n.pvel == null) continue;
+      const a = n.artic || {};
+      let d = 0;
+      if (a.tenuto) d = a.staccato ? X.tenVel / 2 : X.tenVel;
+      else if (scoreTenutoWords.some(w => Math.abs(w.t - st) < 1e-6 && w.staff === (n.staff || 1))) d = X.tenVel;
+      if (a.stress) d += X.stressVel; if (a.unstress) d -= X.stressVel;
+      if (d) n.pvel = Math.max(8, Math.min(124, n.pvel + d));
+    }
+  }
+}
 // 取代 popBarModel:小節平均 = App 規則與網路混合(都先標準化,再照 App 的起伏大小換回來),小節裡的輕重 = 網路 + 譜上寫的漸強漸弱
 function nnApplyVelocity(hasMarks){
   const c = nnVelocity(); if (!c.ok) return false;
-  const w = hasMarks ? NN_PERF.barMarks : NN_PERF.bar, B = new Map();
-  for (const ev of events) for (const n of ev.notes) { if (!c.of.has(n) || n.pvel == null) continue; let b = B.get(ev.mIdx); if (!b) B.set(ev.mIdx, b = { v: 0, l: 0, k: 0 }); b.v += n.pvel; b.l += n._lvl || 0; b.k++; }
+  const w = hasMarks ? NN_PERF.barMarks : NN_PERF.bar, B = new Map(), X = exprOn();   // EXPR:譜上寫的大小聲先扣掉,最後整份加回,不跟網路混合
+  for (const ev of events) for (const n of ev.notes) { if (!c.of.has(n) || n.pvel == null) continue; let b = B.get(ev.mIdx); if (!b) B.set(ev.mIdx, b = { v: 0, l: 0, k: 0 }); b.v += X ? n.pvel - (n._lvl || 0) : n.pvel; b.l += n._lvl || 0; b.k++; }
   const idx = [...B.keys()].sort((a, b) => a - b), A = idx.map(i => B.get(i).v / B.get(i).k), Z = idx.map(i => c.zb.get(i));
   const st = a => { const m = a.reduce((s, x) => s + x, 0) / a.length, d = Math.sqrt(a.reduce((s, x) => s + (x - m) ** 2, 0) / a.length) || 1; return [a.map(x => (x - m) / d), m, d]; };
   const [za, ma, da] = st(A), [zn] = st(Z), [zm] = st(za.map((x, i) => (1 - w) * x + w * zn[i]));
@@ -12593,7 +12709,7 @@ function nnApplyVelocity(hasMarks){
   for (const ev of events) for (const n of ev.notes) {
     if (!c.of.has(n) || n.pvel == null) continue;
     const i = at.get(ev.mIdx), b = B.get(ev.mIdx), ps = i + Math.max(0, Math.min(1, (ev.barPos || 0) / (ev.barLen || 1)));
-    n.pvel = Math.max(8, Math.min(124, barGlide(G, ps) + NN_PERF.scale * (Z[i] + NN_PERF.within * c.of.get(n)[0] + top(c.of.get(n)[1])) + (n._lvl || 0) - b.l / b.k));
+    n.pvel = Math.max(8, Math.min(124, barGlide(G, ps) + NN_PERF.scale * (Z[i] + NN_PERF.within * c.of.get(n)[0] + top(c.of.get(n)[1])) + (n._lvl || 0) - (X ? 0 : b.l / b.k)));
   }
   return true;
 }
@@ -14408,6 +14524,7 @@ function computePianoDynamics(){
   if (pop) popBassTame();   // 非古典:低音不要突然太大聲(BASS_TAME:照 Pop1K7 真人,八度下面不比上面重、弱拍低音只收比九成真人還突出的)
   if (pop) popLoudGlide();  // 非古典:下一小節明顯比較大聲(織度變密)時提早漸強,每小節音量最多差 LOUD_GLIDE.rateDb(只往上補)
   if (pop && nnOn()) nnRange();   // 網路開著時:整首大小聲的範圍(NN_PERF.range,預設 1 = 不縮)
+  if (pop && exprOn()) popExpression();   // 整句漸強漸弱、保持音/重讀的分量(EXPR,預設關;放在整首範圍之後、重音之前)
   for (const x of pn) delete x.n._tech;
   if (pop && nnOn()) popTechniques(multiStaff);   // 手腕旋轉、頑固低音、聲部線條(POP_TECH;放在整首範圍之後、重音之前)
   if (pop) applyAccentRatios(true);   // 非古典的重音最後才加(見上面)
