@@ -8779,13 +8779,13 @@ function popRecoverGently(mult, wf){
    popOnLine:旋律(每隻手最高音)準準在線上,另一隻手早晚只看力度差(lead:旋律比它大多少 → 晚幾秒,最多 5ms),不用亂數、同樣的地方每次一樣,同一手和弦裡的先後照舊(最多差 spread 秒);快速單音音型的手不動。兩手漂移、律動感、拍內鬆緊不用。
    popRubato(POP_RUBATO):左手穩住、旋律推拉再收回(見下面) */
 const POP_LINE = Object.assign({ on: /[?&]line=1/.test(location.search), rest: 2, secRest: 1.5, depth: 0.085, minDepth: 0.02, len: 4, back: 1, downOnly: true, gapBars: 4, thin: 0.75, busy: 1.3, drift: 0.012, driftBars: 2.5, dev: 0.012, lead: [[0, -0.001], [15, 0.0005], [22, 0.002], [35, 0.005]], spread: 0.02 }, window.POP_LINE_OVERRIDE || {});
-/* 只換兩手配合的時間點(POP_HANDS_TIME;只用在非古典;網站預設關閉,網址加 ?hands=1 可以先試):使用者 2026-12-24 盲聽:
+/* 只換兩手配合的時間點(POP_HANDS_TIME;只用在非古典;2026-12-24 使用者同意後改成網站預設;網址加 ?hands=0 回舊做法):使用者 2026-12-24 盲聽:
    「左手時間點除了兩個音沒有對齊,和右手的配合也很怪。沒有對齊沒關係,但和右手配合的時間點還要修正」。
    原因:力度先後 + 兩手各自飄移 + 每個和弦的亂數疊在一起,左手比旋律忽早忽晚(−14~+16ms),和弦散開每次不同。
    開著時快慢照舊,只把每個起音換成 popOnLine:旋律在拍點上,左手(最低音)幾乎同時,旋律大很多時才稍晚,和弦裡的先後照舊但不散太開(不含 rubato)。
    數字照真人:143 首非古典鋼琴獨奏、25,479 個兩手同時的起音,左手中位約 0ms(以前 +10),右手大 15~30 晚約 2ms、大 30 以上約 5.6ms。
    真人另外有約 9ms 的起伏,前後幾乎不相關,從樂譜猜不到 → 不加亂數(加了就是使用者說的忽早忽晚) */
-const POP_HANDS_TIME = Object.assign({ on: /[?&]hands=1/.test(location.search) }, window.POP_HANDS_TIME_OVERRIDE || {});
+const POP_HANDS_TIME = Object.assign({ on: !/[?&]hands=0/.test(location.search) }, window.POP_HANDS_TIME_OVERRIDE || {});
 function popHandsOn(){ return POP_HANDS_TIME.on || popLineOn(); }
 function popLineOn(){ return POP_LINE.on || NN_PERF.on; }   // 演奏網路開著就用;網站預設還沒換(要先給使用者決定),網址加 ?line=1 可以先試
 /* 旋律的起音:右手最上面的音,不算被更高的長音蓋住的 */
