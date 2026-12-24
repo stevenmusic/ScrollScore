@@ -11107,6 +11107,14 @@ function pianoHalfPedalTau(m){ return PIANO_HALF_PEDAL * Math.max(0.35, 1.3 - (m
    參數用 tools/audiotest 的模擬器對 7 首 MAESTRO 演奏校正:各力度區間亮度差 ≤ 2dB、起音高頻 1.8dB(真鋼琴 1.9)、
    1~5kHz 頻譜形狀差 ≤ 3dB;補到 12dB 的高頻後,取樣的底噪仍在 −100dBFS 左右 */
 const PIANO_TONE = { presFreq: 2000, presLo: -10, presHi: 5, presV0: 45, presV1: 105, airFreq: 6500, airLo: 4, airHi: 21, airExp: 1.4, attack: 12, attackExp: 1, attackTau: 0.02, sustLift: 0, sustStart: 0.12, sustTau: 0.5 };
+/* 高潮補亮(PIANO_LOUD_LIFT,使用者 2026-12-24「混音 補大聲的地方」):新的真人力度大小聲比較窄,高潮很少用到最硬的取樣,
+   大聲段落 4k/8k 比以前少 1~6dB。只在新彈法(NN_PERF.on、非古典)的大聲音補高頻架,力度 v0 以下一點都不動;自己的音源不經過 */
+const PIANO_LOUD_LIFT = Object.assign({ v0: 68, v1: 88, air: 7, pres: 1.5 }, window.PIANO_LOUD_LIFT_OVERRIDE || {});
+function pianoLoudLift(vel){
+  if (!NN_PERF.on || classicalProbInfo().p >= 0.5) return 0;
+  const t = Math.max(0, Math.min(1, (vel - PIANO_LOUD_LIFT.v0) / (PIANO_LOUD_LIFT.v1 - PIANO_LOUD_LIFT.v0)));
+  return t * t * (3 - 2 * t);
+}
 function pianoToneFor(vel){
   const T = PIANO_TONE, v = Math.max(1, Math.min(127, vel));
   const pres = T.presLo + (T.presHi - T.presLo) * Math.max(0, Math.min(1, (v - T.presV0) / (T.presV1 - T.presV0)));
@@ -14912,7 +14920,8 @@ function playPianoNote(freq, when, dur, legato, pedal, harmonyEndSec, artic, vel
   src.buffer = s.buf; src.playbackRate.value = rate;
   // 依力度的音色(PIANO_TONE):pres 在敲下瞬間多亮一點再回到原值,air 補高頻泛音
   const tone0 = pianoToneFor(vel);
-  const tone = { pres: tone0.pres + V.presDb * rv.n(), air: tone0.air + V.airDb * rv.n(), attack: tone0.attack * (1 + V.attack * rv.n()) };   // 琴槌碰到弦的位置、角度每次都不一樣
+  const lift = pianoLoudLift(vel);
+  const tone = { pres: tone0.pres + PIANO_LOUD_LIFT.pres * lift + V.presDb * rv.n(), air: tone0.air + PIANO_LOUD_LIFT.air * lift + V.airDb * rv.n(), attack: tone0.attack * (1 + V.attack * rv.n()) };   // 琴槌碰到弦的位置、角度每次都不一樣
   const pres = audioCtx.createBiquadFilter(); pres.type = "highshelf"; pres.frequency.value = PIANO_TONE.presFreq;
   pres.gain.setValueAtTime(tone.pres + tone.attack, when); pres.gain.setTargetAtTime(tone.pres, when, PIANO_TONE.attackTau);
   if (PIANO_TONE.sustLift) pres.gain.setTargetAtTime(tone.pres + PIANO_TONE.sustLift, when + PIANO_TONE.sustStart, PIANO_TONE.sustTau);   // 持續音高頻慢慢回升(PIANO_TONE.sustLift)
