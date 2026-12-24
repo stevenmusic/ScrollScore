@@ -8772,11 +8772,21 @@ function popRecoverGently(mult, wf){
    ① 句尾(popEaseSites):旋律停 rest 拍以上(換段落 secRest 拍)、下一句快開始前,而且至少有一個理由(停在屬和弦/換段落/伴奏變薄)才收;
       伴奏正在加花(比前面密 busy 倍)就照拍子走。前面最多 len 拍越來越慢,到新句前最慢(depth × 0.6~1),新句開始 back 拍內回到原速;
       兩次至少隔 gapBars 小節(留比較明顯的);快歌縮小(popTempoScale 開根號),小於 minDepth(聽不出來)就不收
+      新句要剛好從小節第一拍開始才收(downOnly,2026-12-24:他在兩題裡選了沒有收的版本,那兩處新句都從反拍進來,最慢的地方跨在小節線上、左手照樣在走);
+      真人流行翻彈(約 350 首)也是:新句從第一拍進來時前 4 拍平均慢 0.8%、四分之一的歌 ≥ 1.7%,弱起或反拍進來只慢 0.3~0.4%
    ② 段落慢慢推移:音多的地方稍快、音少的稍慢(前後 driftBars 小節平滑,最多 drift),加上模型/網路平滑後的走向(最多 dev)
    譜上 rit./延長記號/a tempo、曲尾漸慢在這之後照舊。
-   popOnLine:旋律(每隻手最高音)準準在線上,另一隻手固定晚 lead 秒,同一手和弦裡的先後照舊(最多差 spread 秒);快速單音音型的手不動。兩手漂移、律動感、拍內鬆緊不用。
+   popOnLine:旋律(每隻手最高音)準準在線上,另一隻手早晚只看力度差(lead:旋律比它大多少 → 晚幾秒,最多 5ms),不用亂數、同樣的地方每次一樣,同一手和弦裡的先後照舊(最多差 spread 秒);快速單音音型的手不動。兩手漂移、律動感、拍內鬆緊不用。
    popRubato(POP_RUBATO):左手穩住、旋律推拉再收回(見下面) */
-const POP_LINE = Object.assign({ on: /[?&]line=1/.test(location.search), rest: 2, secRest: 1.5, depth: 0.085, minDepth: 0.02, len: 4, back: 1, gapBars: 4, thin: 0.75, busy: 1.3, drift: 0.012, driftBars: 2.5, dev: 0.012, lead: 0.006, spread: 0.02 }, window.POP_LINE_OVERRIDE || {});
+const POP_LINE = Object.assign({ on: /[?&]line=1/.test(location.search), rest: 2, secRest: 1.5, depth: 0.085, minDepth: 0.02, len: 4, back: 1, downOnly: true, gapBars: 4, thin: 0.75, busy: 1.3, drift: 0.012, driftBars: 2.5, dev: 0.012, lead: [[0, -0.001], [15, 0.0005], [22, 0.002], [35, 0.005]], spread: 0.02 }, window.POP_LINE_OVERRIDE || {});
+/* 只換兩手配合的時間點(POP_HANDS_TIME;只用在非古典;網站預設關閉,網址加 ?hands=1 可以先試):使用者 2026-12-24 盲聽:
+   「左手時間點除了兩個音沒有對齊,和右手的配合也很怪。沒有對齊沒關係,但和右手配合的時間點還要修正」。
+   原因:力度先後 + 兩手各自飄移 + 每個和弦的亂數疊在一起,左手比旋律忽早忽晚(−14~+16ms),和弦散開每次不同。
+   開著時快慢照舊,只把每個起音換成 popOnLine:旋律在拍點上,左手(最低音)幾乎同時,旋律大很多時才稍晚,和弦裡的先後照舊但不散太開(不含 rubato)。
+   數字照真人:143 首非古典鋼琴獨奏、25,479 個兩手同時的起音,左手中位約 0ms(以前 +10),右手大 15~30 晚約 2ms、大 30 以上約 5.6ms。
+   真人另外有約 9ms 的起伏,前後幾乎不相關,從樂譜猜不到 → 不加亂數(加了就是使用者說的忽早忽晚) */
+const POP_HANDS_TIME = Object.assign({ on: /[?&]hands=1/.test(location.search) }, window.POP_HANDS_TIME_OVERRIDE || {});
+function popHandsOn(){ return POP_HANDS_TIME.on || popLineOn(); }
 function popLineOn(){ return POP_LINE.on || NN_PERF.on; }   // 演奏網路開著就用;網站預設還沒換(要先給使用者決定),網址加 ?line=1 可以先試
 /* 旋律的起音:右手最上面的音,不算被更高的長音蓋住的 */
 function popMelodyLine(){
@@ -8797,6 +8807,7 @@ function popEaseSites(){
   const chordAt = t => { let c = null, k = -1; const C = scoreHarmony.chords; for (const ev of events) { if (ev.tWhole >= t - eps) break; const st = ev.srcT != null ? ev.srcT : ev.tWhole; for (let j = 0; j < C.length; j++) if (C[j].t <= st + eps) k = j; } if (k >= 0) c = C[k]; return c; };
   for (let i = 0; i + 1 < mel.length; i++) {
     const g = (mel[i + 1] - mel[i]) / L; const t = mel[i + 1], sec = secs.some(x => Math.abs(x - t) <= bl / 2 + eps); if (g < (sec ? X.secRest : X.rest) - eps) continue;
+    if (X.downOnly) { const ev = events.find(e => Math.abs(e.tWhole - t) < eps); if (!ev || !(ev.barPos < eps)) continue; }   // 弱起、反拍進來的新句照拍子走
     const len = Math.min(X.len * L, t - mel[i]); if (t - events[0].tWhole < 2 * bl) continue;
     const now = dens(t - len, t), was = dens(mel[i] - 2 * bl, mel[i]); if (now > was * X.busy + eps) continue;
     const c = chordAt(t), deg = c ? ((c.root - keyAt(c.t).tonic) % 12 + 12) % 12 : -1;
@@ -8827,6 +8838,12 @@ function popPhraseLine(mult){
   // 每個起音到下一個起音取平均,長音中間的變化也算到
   for (let i = 0; i < n; i++) { const d = to(i) - T[i], m = Math.max(2, Math.ceil(d / (L / 4))); let s = 0; for (let j = 0; j < m; j++) s += at(T[i] + d * (j + 0.5) / m); mult[i] = Math.exp(s / m); }
 }
+/* 旋律比另一隻手大 d 力度時,另一隻手晚幾秒(POP_LINE.lead 的折線) */
+function popHandLead(d){
+  const K = POP_LINE.lead; if (d <= K[0][0]) return K[0][1];
+  for (let i = 1; i < K.length; i++) if (d <= K[i][0]) return K[i - 1][1] + (K[i][1] - K[i - 1][1]) * (d - K[i - 1][0]) / (K[i][0] - K[i - 1][0]);
+  return K[K.length - 1][1];
+}
 function popOnLine(multiStaff){
   const run = pianoRunHands(multiStaff);
   for (const ev of events) {
@@ -8834,11 +8851,11 @@ function popOnLine(multiStaff){
     const mel = Object.keys(by).find(h => by[h].some(n => n.pmel));
     for (const h in by) {
       const ns = by[h].sort((a, b) => b.freq - a.freq); if (ns.length === 1 && run.get(ev)?.has(+h)) { ns[0].pdt = 0; continue; }
-      const top = ns.find(n => n.pmel) || (+h === 1 ? ns[0] : null), ref = top ? top.pdt : Math.min(...ns.map(n => n.pdt)), at = mel != null && h !== mel ? POP_LINE.lead : 0;
+      const top = ns.find(n => n.pmel) || ns[+h === 1 ? 0 : ns.length - 1], ref = top.pdt, at = mel != null && h !== mel ? popHandLead(by[mel].find(n => n.pmel).pvel - top.pvel) : 0;
       for (const n of ns) n.pdt = at + Math.max(-POP_LINE.spread, Math.min(POP_LINE.spread, n.pdt - ref));
     }
   }
-  if (multiStaff) popRubato();
+  if (multiStaff && popLineOn()) popRubato();
 }
 /* rubato:左手穩住、旋律推拉再收回(POP_RUBATO / popRubato,使用者 2026-12-24:「rubato…全部真人會用到的技巧你都要能做出來」;跟 POP_LINE 一起開):
    左手一直在拍點上,右手跟左手一起開始一句,慢慢拖到最多晚 amt 秒(句子 peak 處),再追回來,句尾跟左手對齊——一句只有一條平滑曲線,不是每個音各自早晚。
@@ -14348,12 +14365,12 @@ function computePianoDynamics(){
   if (!nnAsync) pianoVelocityAsync(multiStaff);
   pianoWideChordRoll(multiStaff, nnAsync);
   const nnFlow = pop && nnOn() && nnApplyOnsets();   // 演奏網路開著:每個起音早一點、晚一點由網路決定(NN_FLOW_MODEL),規則的漂移與律動感不用
-  if (pop && !nnFlow && !popLineOn()) pianoHandDrift(multiStaff && !nnAsync);
+  if (pop && !nnFlow && !popHandsOn()) pianoHandDrift(multiStaff && !nnAsync);
   if (pop && !nnAsync) popChordSpread(multiStaff);
-  if (pop && !nnFlow && !popLineOn()) popGroove();
+  if (pop && !nnFlow && !popHandsOn()) popGroove();
   if (pop) popStaccatoRun(multiStaff);
   if (pop) popBassOnTime(multiStaff);
-  if (pop && popLineOn() && !nnFlow) popOnLine(multiStaff);   // 旋律準準落在快慢線上,兩手固定錯開(POP_LINE)
+  if (pop && popHandsOn() && !nnFlow) popOnLine(multiStaff);   // 旋律準準落在快慢線上,兩手固定錯開(POP_LINE)
   for (const x of pn) delete x.n._v0, delete x.n._accDb, delete x.n._momDb, delete x.n._role, delete x.n._secF, delete x.n._lvl;
 }
 
