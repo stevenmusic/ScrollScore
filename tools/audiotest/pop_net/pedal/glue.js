@@ -4,8 +4,8 @@
    現在:小網路看樂譜(兩手的音、最低音、小節位置、速度、和弦記號)決定在哪些十六分音符格換踏板(譜上和弦記號換根音而且低音也換時一定換),兩次換踏板之間整段踩著(音響到放開);
    用 Pop1K7 的真人翻彈訓練(CC BY 4.0;它的音長 = 弦真正停下來的時間,一次收掉一大片 = 踏板放開)。
    新和弦先響、舊和弦晚 PEDAL_CHANGE.lag 秒才收(真人中位數 0.044 秒)。斷音照寫的短。用原調音高與譜上速度,移調、改速度滑桿不會變。
-   目前預設關閉,網址加 ?nn=1 才用;程式裡用 window.NN_PEDAL_OVERRIDE({ on:true }) */
-const NN_PEDAL = Object.assign({ on: false, th: 0.35, bassTh: 0.2, maxWhole: 4, minNotes: 24, lift: 0.5, liftMax: 0.06, liftTau: 0.2 }, window.NN_PEDAL_OVERRIDE || {});
+   2026-12-24 使用者:「推上網站」→ 網站預設開啟,網址加 ?nn=0 回舊規則;程式裡用 window.NN_PEDAL_OVERRIDE({ on:false }) */
+const NN_PEDAL = Object.assign({ on: true, th: 0.35, bassTh: 0.2, maxWhole: 4, minNotes: 24, lift: 0.5, liftMax: 0.06, liftTau: 0.2 }, window.NN_PEDAL_OVERRIDE || {});
 try { const q = new URLSearchParams(location.search).get("nn"); if (q === "0") NN_PEDAL.on = false; else if (q === "1") NN_PEDAL.on = true; } catch (e) {}
 let nnPedalModel = null;
 // 整首的踏板範圍(記譜位置,全音符);不適用時回傳 null(照以前的規則)

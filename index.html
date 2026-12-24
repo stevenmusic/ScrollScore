@@ -7704,7 +7704,7 @@ function buildTimeline(){
     }
     autoCut = buildAutoPedalRanges(out, RING_CAP_WHOLE);
   }
-  // 非古典而且沒有(或很少)踏板記號:在哪裡換踏板由踏板網路決定(NN_PEDAL,預設關閉),兩次換踏板之間整段踩著
+  // 非古典而且沒有(或很少)踏板記號:在哪裡換踏板由踏板網路決定(NN_PEDAL),兩次換踏板之間整段踩著
   const nnPed = !isDrumScore && !baroqueDry && !(pedalRanges.length && !pedalZones) && NN_PEDAL.on && classicalProbInfo().p < 0.5 ? nnPedalRanges() : null;
   if (nnPed) autoCut = nnPed;
   autoPedalRanges = pedalZones ? subtractRanges(autoCut, pedalZones) : autoCut;
@@ -8787,7 +8787,7 @@ const POP_LINE = Object.assign({ on: /[?&]line=1/.test(location.search), rest: 2
    真人另外有約 9ms 的起伏,前後幾乎不相關,從樂譜猜不到 → 不加亂數(加了就是使用者說的忽早忽晚) */
 const POP_HANDS_TIME = Object.assign({ on: !/[?&]hands=0/.test(location.search) }, window.POP_HANDS_TIME_OVERRIDE || {});
 function popHandsOn(){ return POP_HANDS_TIME.on || popLineOn(); }
-function popLineOn(){ return POP_LINE.on || NN_PERF.on; }   // 演奏網路開著就用;網站預設還沒換(要先給使用者決定),網址加 ?line=1 可以先試
+function popLineOn(){ return POP_LINE.on || (NN_PERF.on && NN_PERF.time); }   // 網址 ?line=1 或 ?nn=1 才用;網站預設的快慢還沒換(要先給使用者決定)
 /* 旋律的起音:右手最上面的音,不算被更高的長音蓋住的 */
 function popMelodyLine(){
   const mel = []; let hi = null;
@@ -8950,7 +8950,7 @@ function buildRubatoMap(){
   const style = (RUBATO_NONCLASSICAL + (1 - RUBATO_NONCLASSICAL) * cp) * (cp < 0.5 ? popTempoScale().scale : 1);   // 非古典的快歌放慢得更少(POP_SPEED)
   const fastStyle = Math.max(0, (cp - 0.25) / 0.75);   // p ≤ 0.25 不加快,p = 1 跟以前一樣
   const mult = y.map(v => Math.exp((v - med) * (v < med ? RUBATO_AMOUNT.slow * style : RUBATO_AMOUNT.fast * fastStyle)));
-  if (cp < 0.5 && nnOn()) { const m = nnTempoMult(1); if (m) for (let i = 0; i < n; i++) mult[i] = m[i]; }   // 非古典:每半小節的快慢由網路決定(NN_FLOW_MODEL;網路看得到曲子多快,快歌本來就比較穩,不再乘 popTempoScale)
+  if (cp < 0.5 && nnTimeOn()) { const m = nnTempoMult(1); if (m) for (let i = 0; i < n; i++) mult[i] = m[i]; }   // 非古典:每半小節的快慢由網路決定(NN_FLOW_MODEL;網路看得到曲子多快,快歌本來就比較穩,不再乘 popTempoScale)
   if (cp < 0.5 && popLineOn()) popPhraseLine(mult);   // 非古典:每個樂句一條平滑的快慢線(POP_LINE)
   else if (cp < 0.5) popRecoverGently(mult, wf);   // 非古典:放慢之後慢慢回到原速(POP_RECOVER)
   // 延長記號是罕見但明確的情況,模型會低估(訓練時佔比太小):一般延長照 ASAP 真人平均補(那一拍慢 42%、前一個音慢 38%),
@@ -12285,8 +12285,8 @@ function popBarModel(hasMarks){
    現在:小網路看樂譜(兩手的音、最低音、小節位置、速度、和弦記號)決定在哪些十六分音符格換踏板(譜上和弦記號換根音而且低音也換時一定換),兩次換踏板之間整段踩著(音響到放開);
    用 Pop1K7 的真人翻彈訓練(CC BY 4.0;它的音長 = 弦真正停下來的時間,一次收掉一大片 = 踏板放開)。
    新和弦先響、舊和弦晚 PEDAL_CHANGE.lag 秒才收(真人中位數 0.044 秒)。斷音照寫的短。用原調音高與譜上速度,移調、改速度滑桿不會變。
-   目前預設關閉,網址加 ?nn=1 才用;程式裡用 window.NN_PEDAL_OVERRIDE({ on:true }) */
-const NN_PEDAL = Object.assign({ on: false, th: 0.35, bassTh: 0.2, maxWhole: 4, minNotes: 24, lift: 0.5, liftMax: 0.06, liftTau: 0.2 }, window.NN_PEDAL_OVERRIDE || {});
+   2026-12-24 使用者:「推上網站」→ 網站預設開啟,網址加 ?nn=0 回舊規則;程式裡用 window.NN_PEDAL_OVERRIDE({ on:false }) */
+const NN_PEDAL = Object.assign({ on: true, th: 0.35, bassTh: 0.2, maxWhole: 4, minNotes: 24, lift: 0.5, liftMax: 0.06, liftTau: 0.2 }, window.NN_PEDAL_OVERRIDE || {});
 try { const q = new URLSearchParams(location.search).get("nn"); if (q === "0") NN_PEDAL.on = false; else if (q === "1") NN_PEDAL.on = true; } catch (e) {}
 let nnPedalModel = null;
 // 整首的踏板範圍(記譜位置,全音符);不適用時回傳 null(照以前的規則)
@@ -12460,11 +12460,14 @@ return { pedalFeatures, loadPedal, pedalRun };
    網路開著時保護只管「比真人還少見」的突出:伴奏比旋律大 14 以上(onTop)、八度的低音比上面大 10 以上(bassOct)、伴奏和弦高出附近 9 以上(accUp)、
    右手平均沒比左手大 3.5(hands,真人最少的一成);超過的部分收掉六成(keep 0.4)。真人範圍內不動——左右手比例、和弦裡誰大聲,網路已經從真人學到了,規則再壓一次反而聽得出來。
    後面所有保護(導歌往上、段落銜接、副歌不變小、開頭/安靜處下限、伴奏和弦不突出、低音、重音、右手比左手大聲)照舊。
-   網路用原調的音高、譜上寫的速度,所以移調、改速度滑桿不會改變演奏。目前預設關閉(使用者 2026-12-23:「先放上去,但預設關閉」),網址加 ?nn=1 才用;程式裡用 window.NN_PERF_OVERRIDE({ on:true }) */
-const NN_PERF = Object.assign({ on: false, scale: 8.5, within: 1, line: [1.35, 1.18], chord: 1.1, lineTop: 99, hands: 3.5, onTop: -14, bassOct: 10, accUp: 9, accDown: 11, keep: 0.4, range: 0.6, bar: 0.75, barMarks: 0.35, tau: 0.5, tempo: 1, flowTries: 1, flowBlend: 0, flowLo: -0.15, flowHi: 0.09, flowRise: 0.05, flowSharp: 0, flowGain: [1.2, 0], onset: 0, onsetLevel: [0.1, 0.45], onsetGrid: 0, onsetEven: 0.05, runSec: [0.26, 0.4], onsetCap: 0.5, async: 1, asyncSpread: 1, asyncCap: 25, minNotes: 24 }, window.NN_PERF_OVERRIDE || {});
-try { const q = new URLSearchParams(location.search).get("nn"); if (q === "0") NN_PERF.on = false; else if (q === "1") NN_PERF.on = true; } catch (e) {}
+   網路用原調的音高、譜上寫的速度,所以移調、改速度滑桿不會改變演奏。
+   2026-12-24 使用者:「推上網站」→ 力度(連同踏板 NN_PEDAL、技巧 POP_TECH)是網站預設,?nn=0 回舊規則;快慢、起音早晚、先後(②③)還沒換:time 只在 ?nn=1 開,
+   網站預設的時間照舊由規則決定(彈性速度模型 + 兩手配合 POP_HANDS_TIME)。程式裡用 window.NN_PERF_OVERRIDE({ on:false } / { time:true }) */
+const NN_PERF = Object.assign({ on: true, time: false, scale: 8.5, within: 1, line: [1.35, 1.18], chord: 1.1, lineTop: 99, hands: 3.5, onTop: -14, bassOct: 10, accUp: 9, accDown: 11, keep: 0.4, range: 0.6, bar: 0.75, barMarks: 0.35, tau: 0.5, tempo: 1, flowTries: 1, flowBlend: 0, flowLo: -0.15, flowHi: 0.09, flowRise: 0.05, flowSharp: 0, flowGain: [1.2, 0], onset: 0, onsetLevel: [0.1, 0.45], onsetGrid: 0, onsetEven: 0.05, runSec: [0.26, 0.4], onsetCap: 0.5, async: 1, asyncSpread: 1, asyncCap: 25, minNotes: 24 }, window.NN_PERF_OVERRIDE || {});
+try { const q = new URLSearchParams(location.search).get("nn"); if (q === "0") NN_PERF.on = false; else if (q === "1") NN_PERF.on = NN_PERF.time = true; } catch (e) {}
 let nnCache = null, nnModels = null;
 function nnOn(){ return NN_PERF.on && NN_VEL_MODEL && classicalProbInfo().p < 0.5; }
+function nnTimeOn(){ return NN_PERF.time && nnOn(); }   // 快慢、起音早晚、先後也用網路(只在 ?nn=1)
 function nnActive(){ return nnOn() && nnScore().ok; }   // 這首真的用網路(太短的曲子照舊規則)
 // 樂譜 → 網路的輸入(照演奏順序,反覆記號已展開)。同一時間同一個鍵(兩個聲部重疊)算一個音;倚音、裝飾音不算
 function nnScore(){
@@ -12599,7 +12602,7 @@ function nnTempoMult(scale){
 }
 // 每個起音早一點、晚一點(兩手一起移,單位秒)。連續等距的快速音(每個音 ≤ runSec[0] 秒,到 runSec[1] 慢慢放開)相鄰兩個間隔最多差 onsetEven:使用者要十六分音符平均;
 // 最多移到前後間隔的 onsetCap 倍;彈性速度關掉時不套用;播放速度調快時等比例縮小
-function nnFlowOn(){ return NN_PERF.on && classicalProbInfo().p < 0.5 && NN_PERF.onset > 0 && nnScore().ok; }   // 起音早晚由網路決定時,規則的拍內鬆緊(POP_MICRO)、律動感(POP_GROOVE)不用
+function nnFlowOn(){ return nnTimeOn() && NN_PERF.onset > 0 && nnScore().ok; }   // 起音早晚由網路決定時,規則的拍內鬆緊(POP_MICRO)、律動感(POP_GROOVE)不用
 function nnApplyOnsets(){
   const X = NN_PERF, c = nnScore(); if (!c.ok || !(X.onset > 0) || !rubatoEnabled()) return false;
   const { e, q, order } = nnFlowScore(), S = e.start, u = 5 / c.felt, fast = Math.min(1, c.qpm / Math.max(1, bpm())), L = S.length;
@@ -12880,7 +12883,7 @@ return { loadModel, perform, mulberry32, loadTiming, asynchrony, loadFlow, flowT
 })();
 /* NN_PERF 結束 */
 /* 真人鋼琴技巧(POP_TECH / popTechniques,使用者 2026-12-24:「頑固低音、voicing line、旋律線條,rubato,以及模擬真人rotation。全部真人會用到的技巧你都要能做出來」;
-   只在演奏網路開著時(?nn=1)用,網站預設、古典、鼓都不經過)。先拿 1336 首 Pop1K7 真人翻彈跟 App 比約 40 種彈法(tools/audiotest/pop_net/train/tech/),
+   只在演奏網路開著時用(2026-12-24 起是網站預設,?nn=0 關掉),古典、鼓都不經過)。先拿 1336 首 Pop1K7 真人翻彈跟 App 比約 40 種彈法(tools/audiotest/pop_net/train/tech/),
    和弦上下比例、音階漸強、反拍、重複音、大跳…網路已經跟真人差不多的不動,只補量出來方向不對或聽不出來的,全部看樂譜的音型判斷:
    ① 手腕旋轉 rot:同一手等距單音一高一低來回(碎八度、分解和弦擺動、震音型,≥ minNotes 個、每步 ≥ minStep 半音)。真人高音那側比較重
       (右手小指 +5、左手拇指 +2,落在拍上時差更多),網路的左手卻是低音那側重。兩側的差固定、每一圈一樣(前臂一圈一個動作,不是每根手指各打各的)
@@ -14361,10 +14364,10 @@ function computePianoDynamics(){
   if (pop) applyAccentRatios(true);   // 非古典的重音最後才加(見上面)
   pianoSongGain = 1; if (pop && !userPianoLib()) popVelocityScale();   // 自己的音源不縮:縮小是為了避開 Salamander 最硬的兩層,別的音源反而碰不到最亮的那層(變悶)   // 非古典:整首力度照比例縮、音量補回(POP_CEIL;放在重音之後,比例全部保留)
   // 非古典:同時彈的音誰先誰後由網路決定(NN_PERF);飄移改成兩手一起(false),兩手的先後交給網路
-  const nnAsync = pop && nnOn() && nnApplyAsync(multiStaff);
+  const nnAsync = pop && nnTimeOn() && nnApplyAsync(multiStaff);
   if (!nnAsync) pianoVelocityAsync(multiStaff);
   pianoWideChordRoll(multiStaff, nnAsync);
-  const nnFlow = pop && nnOn() && nnApplyOnsets();   // 演奏網路開著:每個起音早一點、晚一點由網路決定(NN_FLOW_MODEL),規則的漂移與律動感不用
+  const nnFlow = pop && nnTimeOn() && nnApplyOnsets();   // 演奏網路開著:每個起音早一點、晚一點由網路決定(NN_FLOW_MODEL),規則的漂移與律動感不用
   if (pop && !nnFlow && !popHandsOn()) pianoHandDrift(multiStaff && !nnAsync);
   if (pop && !nnAsync) popChordSpread(multiStaff);
   if (pop && !nnFlow && !popHandsOn()) popGroove();
