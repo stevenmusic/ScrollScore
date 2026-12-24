@@ -8789,7 +8789,7 @@ const POP_LINE = Object.assign({ on: /[?&]line=1/.test(location.search), rest: 2
 /* 只換兩手配合的時間點(POP_HANDS_TIME;只用在非古典;2026-12-24 使用者同意後改成網站預設;網址加 ?hands=0 回舊做法):使用者 2026-12-24 盲聽:
    「左手時間點除了兩個音沒有對齊,和右手的配合也很怪。沒有對齊沒關係,但和右手配合的時間點還要修正」。
    原因:力度先後 + 兩手各自飄移 + 每個和弦的亂數疊在一起,左手比旋律忽早忽晚(−14~+16ms),和弦散開每次不同。
-   開著時快慢照舊,只把每個起音換成 popOnLine:旋律在拍點上,左手(最低音)幾乎同時,旋律大很多時才稍晚,和弦裡的先後照舊但不散太開(不含 rubato)。
+   開著時快慢照舊,只把每個起音換成 popOnLine:旋律在拍點上,左手(最低音)幾乎同時,旋律大很多時才稍晚,和弦裡的先後照舊但不散太開(rubato 見 popRubato)。
    數字照真人:143 首非古典鋼琴獨奏、25,479 個兩手同時的起音,左手中位約 0ms(以前 +10),右手大 15~30 晚約 2ms、大 30 以上約 5.6ms。
    真人另外有約 9ms 的起伏,前後幾乎不相關,從樂譜猜不到 → 不加亂數(加了就是使用者說的忽早忽晚) */
 const POP_HANDS_TIME = Object.assign({ on: !/[?&]hands=0/.test(location.search) }, window.POP_HANDS_TIME_OVERRIDE || {});
@@ -8862,22 +8862,26 @@ function popOnLine(multiStaff){
       for (const n of ns) n.pdt = at + Math.max(-POP_LINE.spread, Math.min(POP_LINE.spread, n.pdt - ref));
     }
   }
-  if (multiStaff && popLineOn()) popRubato();
+  if (multiStaff) popRubato();
 }
 /* rubato:左手穩住、旋律推拉再收回(POP_RUBATO / popRubato,使用者 2026-12-24:「rubato…全部真人會用到的技巧你都要能做出來」;跟 POP_LINE 一起開):
    左手一直在拍點上,右手跟左手一起開始一句,慢慢拖到最多晚 amt 秒(句子 peak 處),再追回來,句尾跟左手對齊——一句只有一條平滑曲線,不是每個音各自早晚。
    只用在合適的地方(483 首真人翻彈裡旋律離左手 50ms 以上只有 2%,不是到處都用):慢歌(popTempoScale ≥ minScale)、右手多半單音、
-   相鄰的音都 ≥ minIoi 秒(快速音照樣平均)、左手一直在動(起音數 ≥ 右手的 accMin 倍)、沒有琶音;連續兩句不都用,而且先平實彈過一句才用;一句最多 maxBeats 拍。彈性速度關掉時不用 */
-const POP_RUBATO = Object.assign({ on: true, amt: 0.06, minScale: 0.85, peak: 0.45, minIoi: 0.18, single: 0.5, accMin: 0.6, minBeats: 4, maxBeats: 8, minNotes: 5 }, window.POP_RUBATO_OVERRIDE || {});
+   相鄰的音都 ≥ minIoi 秒(快速音照樣平均)、左手一直在動(起音數 ≥ 右手的 accMin 倍)、沒有琶音;連續兩句不都用,而且先平實彈過一句才用;一句最多 maxBeats 拍。彈性速度關掉時不用。
+   2026-12-24 使用者同意帶上網站(跟兩手配合一起是網站預設,網址 ?rubato=0 關):譜上 rit./accel./延長記號/停頓、曲尾漸慢的樂句不用(那裡已經在放慢,不疊) */
+const POP_RUBATO = Object.assign({ on: !/[?&]rubato=0/.test(location.search), amt: 0.06, minScale: 0.85, peak: 0.45, minIoi: 0.18, single: 0.5, accMin: 0.6, minBeats: 4, maxBeats: 8, minNotes: 5 }, window.POP_RUBATO_OVERRIDE || {});
 function popRubato(){
   const X = POP_RUBATO, S = popTempoScale(); if (!X.on || S.scale < X.minScale || !$("rubatoOn").checked) return;
   const eps = 1e-6, L = events.find(ev => ev.beatLen > 0)?.beatLen || 0.25, sec = 60 / S.beats / L, hand = (ev, r) => ev.notes.filter(x => x.freq && !x.drum && x.pdt != null && ((x.staff || 1) === 1) === r);
+  // 譜上寫了放慢/加快/停留的地方與曲尾漸慢(已經在改速度)
+  const ff = fermataFactors(), cz = exprCaesura(), br = popBreathFactors(), held = new Set(events.filter((ev, i) => br[i] < 1 - eps || ff[i] < 1 - eps || cz[i] < 1 - eps || Math.abs(tempoWordFactor(ev.srcT != null ? ev.srcT : ev.tWhole) - 1) > eps));
   const R = events.filter(ev => hand(ev, true).length), cut = [0]; for (let i = 1; i < R.length; i++) if (R[i].tWhole - R[i - 1].tWhole >= 1.5 * L - eps && R[i].tWhole - R[cut[cut.length - 1]].tWhole >= X.minBeats * L - eps) cut.push(i);
   let last = 0;   // 第一句平實彈
   cut.forEach((a, k) => {
     if (!k || last === k - 1 && k > 1) return;
     let b = (k + 1 < cut.length ? cut[k + 1] : R.length) - 1; while (b > a && R[b].tWhole - R[a].tWhole > X.maxBeats * L + eps) b--;
     const P = R.slice(a, b + 1), t0 = P[0].tWhole, span = R[b].tWhole - t0; if (P.length < X.minNotes || span < X.minBeats * L - eps) return;
+    if (events.some(ev => held.has(ev) && ev.tWhole >= t0 - eps && ev.tWhole <= t0 + span + eps)) return;
     if (P.some((ev, i) => i && (ev.tWhole - P[i - 1].tWhole) * sec < X.minIoi) || (b + 1 < R.length && (R[b + 1].tWhole - R[b].tWhole) * sec < X.minIoi)) return;
     if (P.filter(ev => hand(ev, true).length === 1).length < X.single * P.length || P.some(ev => ev.notes.some(x => x.rollIndex != null))) return;
     if (events.filter(ev => ev.tWhole >= t0 - eps && ev.tWhole <= t0 + span + eps && hand(ev, false).length).length < X.accMin * P.length) return;
@@ -9941,7 +9945,7 @@ $("rubatoOn").addEventListener("change", () => {
   const w = secToWhole(wasPlaying ? currentSec() : pausedAtSec);
   $("rubatoOn").checked = !$("rubatoOn").checked;
   stopPlayback();
-  if (nnFlowOn() || (popLineOn() && classicalProbInfo().p < 0.5)) computePianoDynamics();   // 每個起音早一點、晚一點(演奏網路)、rubato 跟著開關
+  if (nnFlowOn() || ((popLineOn() || (popHandsOn() && POP_RUBATO.on)) && classicalProbInfo().p < 0.5)) computePianoDynamics();   // 每個起音早一點、晚一點(演奏網路)、rubato 跟著開關
   const at = Math.max(0, posToSec(w, useCalib()));
   pausedAtSec = at;
   updateTimeLabel(at);
