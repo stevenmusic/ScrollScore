@@ -9028,7 +9028,7 @@ function buildRubatoMap(){
   if (popBreath) popPushApply(mult, wf);   // 非古典:漸強處往前推(時間剛好抵消,見 POP_PUSH)
   if (popBreath && !popLineOn() && !nnFlowOn()) popMicroTiming(mult, wf);   // 非古典:快速音型的拍內鬆緊(每拍總長不變,見 POP_MICRO)
   if (popBreath && !popLineOn() && !nnTimeOn()) popArc(mult, popBreath);   // 非古典:每個樂句朝旋律最高點稍推再收(POP_ARC)
-  if (popBreath) exprLinger(mult);   // 非古典:保持音與樂句最高的長音稍微拉住(EXPR,預設關)
+  if (popBreath) exprLinger(mult);   // 非古典:保持音稍微拉住(EXPR)
   rubatoMap = warpMapFrom(mult);
 }
 
@@ -12602,14 +12602,14 @@ function nnVelocity(){
   return c;
 }
 /* 整句漸強漸弱和表情記號(EXPR,2026-12-24,使用者:「旋律的整句力度,漸強、漸弱」「還有tenuto等等的」「表情記號跟著譜上走,不足的部分自己加上,不用記到樂譜」;
-   只用在非古典;預設關閉,網址 ?expr=1 開,等使用者聽過新舊對照才換預設)。量到(88 首、890 個樂句):句子形狀跟真人相關 0.75,但力度曲線(PIANO_VEL_CURVE k 0.7)
+   只用在非古典;2026-12-24 使用者聽過新舊對照後同意換成網站預設。網址 ?expr=0 關;?nn=0 回舊彈法時也一起關,?expr=1 可單獨開)。量到(88 首、890 個樂句):句子形狀跟真人相關 0.75,但力度曲線(PIANO_VEL_CURVE k 0.7)
    把大小壓掉,一句裡聽得到的起伏 App 1.0 dB、真人 1.6 dB。
    ① 整句:旋律力度曲線(高斯 sigma 個十六分音符)每個樂句扣掉平均,放大 swell 倍;伴奏跟著一半(acc),句子平均不變
    ② 譜上寫的漸強漸弱、p/f 完整照譜(nnApplyVelocity 不再把它混掉一部分)
-   ③ tenuto / ten. 文字 / stress 加分量;tenuto 稍微拉住(tenStretch)、caesura 停一下(caesura)、樂句裡最高的長音稍微拉住(peakStretch,譜上沒寫、真人常做)
+   ③ tenuto / ten. 文字 / stress 加分量;tenuto 稍微拉住(tenStretch)、caesura 停一下(caesura)
    window.EXPR_OVERRIDE 可改 */
-const EXPR = Object.assign({ on: /[?&]expr=1/.test(location.search), swell: 1.6, acc: 0.5, sigma: 6, gap: 1.5, bars: 4, cap: 7,
-  tenVel: 4, stressVel: 4, tenStretch: 0.93, caesura: 0.65, peakStretch: 0.96 }, window.EXPR_OVERRIDE || {});
+const EXPR = Object.assign({ on: /[?&]expr=1/.test(location.search) || !/[?&](expr|nn)=0/.test(location.search), swell: 1.6, acc: 0.5, sigma: 6, gap: 1.5, bars: 4, cap: 7,
+  tenVel: 4, stressVel: 4, tenStretch: 0.95, caesura: 0.65 }, window.EXPR_OVERRIDE || {});
 function exprOn(){ return EXPR.on && classicalProbInfo().p < 0.5; }
 // 樂句:旋律起音相隔 gap 拍以上就分句,一句最長 bars 小節(只看譜)
 function exprPhrases(){
@@ -12646,17 +12646,11 @@ function exprCaesura(){
   }
   return f;
 }
-// 保持音、樂句最高的長音稍微拉住(併進彈性速度;前後的音照舊)
+// 保持音稍微拉住(併進彈性速度;前後的音照舊)。譜上沒寫的不加:以前樂句最高的長音也拉住,固定驗收量到快慢線多出折返(忽快忽慢),拿掉
 function exprLinger(mult){
   if (!exprOn()) return;
-  const f = events.map(() => 1), at = new Map(events.map((ev, i) => [ev.tWhole, i]));
-  const L = events.find(ev => ev.beatLen > 0)?.beatLen || 0.25;
+  const f = events.map(() => 1), L = events.find(ev => ev.beatLen > 0)?.beatLen || 0.25;
   events.forEach((ev, i) => { const d = exprTenutoLen(ev); if (d) exprStretch(f, i, Math.min(d, L), EXPR.tenStretch); });
-  for (const ph of exprPhrases()) {
-    if (ph.length < 4) continue;
-    let top = null; for (const m of ph.slice(1)) if (m.note.durWhole >= L - 1e-6 && (!top || m.note.freq > top.note.freq)) top = m;
-    if (top && at.has(top.t)) exprStretch(f, at.get(top.t), L, EXPR.peakStretch);
-  }
   for (let i = 0; i < mult.length; i++) mult[i] *= f[i];
 }
 function popExpression(){
@@ -14524,7 +14518,7 @@ function computePianoDynamics(){
   if (pop) popBassTame();   // 非古典:低音不要突然太大聲(BASS_TAME:照 Pop1K7 真人,八度下面不比上面重、弱拍低音只收比九成真人還突出的)
   if (pop) popLoudGlide();  // 非古典:下一小節明顯比較大聲(織度變密)時提早漸強,每小節音量最多差 LOUD_GLIDE.rateDb(只往上補)
   if (pop && nnOn()) nnRange();   // 網路開著時:整首大小聲的範圍(NN_PERF.range,預設 1 = 不縮)
-  if (pop && exprOn()) popExpression();   // 整句漸強漸弱、保持音/重讀的分量(EXPR,預設關;放在整首範圍之後、重音之前)
+  if (pop && exprOn()) popExpression();   // 整句漸強漸弱、保持音/重讀的分量(EXPR;放在整首範圍之後、重音之前)
   for (const x of pn) delete x.n._tech;
   if (pop && nnOn()) popTechniques(multiStaff);   // 手腕旋轉、頑固低音、聲部線條(POP_TECH;放在整首範圍之後、重音之前)
   if (pop) applyAccentRatios(true);   // 非古典的重音最後才加(見上面)
